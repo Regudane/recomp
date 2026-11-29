@@ -26,7 +26,7 @@
     const extra = slot.bonus && o.extraSets !== false;
     if (phaseId === "reentry" && n === 3) n = 2;
     if (phaseId === "cut2" && extra) n += 1;
-    if (phaseId === "bali") n = Math.max(1, n + (extra ? 1 : 0) - 1);
+    if (phaseId === "peak") n = Math.max(1, n + (extra ? 1 : 0) - 1);
     return n;
   }
   /* Which session the plan puts on a date: "thu", "fri", "sun", "topup" or null. */

@@ -76,7 +76,7 @@
     const week = Math.floor(U.daysBetween(ph.from, d) / 7) + 1;
     const of = ph.id === "after" ? 0 : Math.ceil((U.daysBetween(ph.from, ph.to) + 1) / 7);
     const head = ph.name + (of > 1 ? ", week " + week + " of " + of : "");
-    if (ph.id === "reentry" || ph.id === "bali") return '<div class="caution"><div><span class="h3">' + esc(head) + '</span><span class="small">' + esc(ph.note) + "</span></div></div>";
+    if (ph.id === "reentry" || ph.id === "peak") return '<div class="caution"><div><span class="h3">' + esc(head) + '</span><span class="small">' + esc(ph.note) + "</span></div></div>";
     return '<div class="placard"><div class="pad"><span class="h3">' + esc(head) + '</span><span class="small">' + esc(ph.note) + "</span></div></div>";
   }
   function slotList(plan) {
