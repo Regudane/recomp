@@ -1,0 +1,113 @@
+/*
+  The frame every screen sits in: four tabs, one place where taps are handled, bottom sheets and short messages.
+  A screen is a function that returns HTML. Buttons say what they do with data-act="name"; the screen files
+  register what each name does with RCApp.on(name, fn).
+*/
+(function () {
+  "use strict";
+  const U = window.RCU, S = window.RCStore;
+  const views = {}, acts = {}, chgs = {}, after = [];
+  const I = {
+    train: '<path d="M6 8v8"/><path d="M3 10v4"/><path d="M18 8v8"/><path d="M21 10v4"/><path d="M6 12h12"/>',
+    progress: '<path d="M4 19V5"/><path d="M4 19h16"/><path d="M8 15l4-5 3 3 5-7"/>',
+    body: '<rect x="3" y="8" width="18" height="8" rx="1.5"/><path d="M7 8v3"/><path d="M11 8v4"/><path d="M15 8v3"/><path d="M19 8v4"/>',
+    plan: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16"/><path d="M8 3v4"/><path d="M16 3v4"/>',
+    camera: '<path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+    check: '<path d="M5 12.5l4.5 4.5L19 7"/>',
+    up: '<path d="M12 19V6"/><path d="M6 12l6-6 6 6"/>',
+    same: '<path d="M5 9h14"/><path d="M5 15h14"/>',
+    star: '<path d="M12 4l2.5 5 5.5.8-4 3.9.9 5.5-4.9-2.6-4.9 2.6.9-5.5-4-3.9 5.5-.8z"/>',
+    swap: '<path d="M4 8h13"/><path d="M14 5l3 3-3 3"/><path d="M20 16H7"/><path d="M10 13l-3 3 3 3"/>',
+    back: '<path d="M15 5l-7 7 7 7"/>',
+    next: '<path d="M9 5l7 7-7 7"/>',
+    plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
+    list: '<path d="M8 7h12"/><path d="M8 12h12"/><path d="M8 17h12"/><path d="M4 7h.01"/><path d="M4 12h.01"/><path d="M4 17h.01"/>',
+    cloud: '<path d="M7 18a4 4 0 0 1-.5-8 5.5 5.5 0 0 1 10.6 1.2A3.5 3.5 0 0 1 17 18z"/>',
+    x: '<path d="M6 6l12 12"/><path d="M18 6L6 18"/>',
+  };
+  const icon = (name, cls) => '<svg class="icon' + (cls ? " " + cls : "") + '" viewBox="0 0 24 24" aria-hidden="true">' + (I[name] || "") + "</svg>";
+  const TABS = [["train", "Train"], ["progress", "Progress"], ["body", "Body"], ["plan", "Plan"]];
+
+  const App = {
+    tab: "train",
+    icon,
+    view: (name, fn) => (views[name] = fn),
+    on: (name, fn) => (acts[name] = fn),
+    onChange: (name, fn) => (chgs[name] = fn),
+    afterRender: (fn) => after.push(fn),
+    render() {
+      const el = document.getElementById("view");
+      let html;
+      const ready = !!window.RC_PLAN;
+      document.querySelector(".tabbar").hidden = !ready;
+      try { html = !ready ? (App.setup ? App.setup() : "") : views[App.tab] ? views[App.tab]() : ""; }
+      catch (e) { console.error(e); html = '<div class="flag">This screen hit a problem: ' + U.esc(e.message) + ". Your log is safe. Close and reopen the app, and tell Claude what you tapped.</div>"; }
+      el.innerHTML = html;
+      document.getElementById("tabs").innerHTML = !ready ? "" : TABS.map((t) => '<button type="button" class="tab" data-act="tab" data-tab="' + t[0] + '"' + (App.tab === t[0] ? ' aria-current="page"' : "") + "><span>" + icon(t[0]) + "<span>" + t[1] + "</span></span></button>").join("");
+      after.forEach((f) => { try { f(el); } catch (e) { console.error(e); } });
+    },
+    go(tab, keep) {
+      App.tab = tab;
+      S.change((s) => { s.ui.tab = tab; }, { local: true, quiet: true });
+      if (!keep) window.scrollTo(0, 0);
+      App.render();
+    },
+    sheet(html) {
+      const host = document.getElementById("sheet");
+      host.innerHTML = '<div class="veil" data-act="veil"><div class="sheet" role="dialog" aria-modal="true">' + html + "</div></div>";
+      after.forEach((f) => { try { f(host); } catch (e) { console.error(e); } });
+    },
+    closeSheet() { document.getElementById("sheet").innerHTML = ""; },
+    sheetOpen: () => !!document.getElementById("sheet").firstChild,
+    toast(msg, ms) {
+      const t = document.getElementById("toast");
+      t.textContent = msg; t.hidden = false;
+      clearTimeout(App._tt);
+      App._tt = setTimeout(() => { t.hidden = true; }, ms || 2600);
+    },
+    /* Reads every named field inside a container: <input name="waist"> -> { waist: "84" } */
+    fields(root) {
+      const out = {};
+      root.querySelectorAll("[name]").forEach((el) => { out[el.name] = el.type === "checkbox" ? el.checked : el.value; });
+      return out;
+    },
+    numOf(v) { const n = parseFloat(String(v == null ? "" : v).replace(",", ".")); return isFinite(n) ? n : null; },
+  };
+
+  document.addEventListener("click", (e) => {
+    const el = e.target.closest("[data-act]");
+    if (!el) return;
+    const name = el.dataset.act;
+    if (name === "veil") { if (e.target === el) App.closeSheet(); return; }
+    if (name === "tab") { App.go(el.dataset.tab); return; }
+    if (name === "closeSheet") { App.closeSheet(); return; }
+    const fn = acts[name];
+    if (!fn) return;
+    e.preventDefault();
+    try { fn(el, e); } catch (err) { console.error(err); App.toast("That didn't work: " + err.message); }
+  });
+  document.addEventListener("change", (e) => {
+    const el = e.target.closest("[data-chg]");
+    if (!el) return;
+    const fn = chgs[el.dataset.chg];
+    if (fn) { try { fn(el, e); } catch (err) { console.error(err); App.toast("That didn't work: " + err.message); } }
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && App.sheetOpen()) App.closeSheet(); });
+  /* Number boxes: pressing Enter (or Done on the phone keyboard) leaves the box, which saves it. */
+  document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches && e.target.matches("input[inputmode]")) e.target.blur(); });
+
+  /* Photos and clips live in the phone's database, so their addresses are filled in after a screen is drawn. */
+  App.afterRender((root) => {
+    root.querySelectorAll("[data-file]").forEach(async (el) => {
+      const path = el.dataset.file;
+      let url = await S.fileUrl(path);
+      if (!url && window.RCSync) { await window.RCSync.fetchFile(path); url = await S.fileUrl(path); }
+      if (!url) { el.dispatchEvent(new CustomEvent("nofile", { bubbles: true })); return; }
+      if (el.dataset.file !== path) return;
+      el.src = url;
+      if (el.tagName === "VIDEO") { el.muted = true; const p = el.play(); if (p && p.catch) p.catch(() => {}); }
+    });
+  });
+
+  window.RCApp = App;
+})();
