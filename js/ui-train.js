@@ -11,7 +11,12 @@
   /* ---------- helpers ---------- */
   function active() { const s = st().sessions[st().ui.active]; return s && !s.del && !s.end ? s : null; }
   function planFor(sess) { return E.build(sess.key, sess.date, { easy: sess.easy, extraSets: st().settings.extraSets }); }
-  function slotOf(plan, item) { return plan.slots.find((x) => x.i === item.slot) || plan.extras.find((x) => x.i === item.slot) || plan.slots[0]; }
+  function slotOf(plan, item) {
+    return plan.slots.find((x) => x.i === item.slot) || plan.extras.find((x) => x.i === item.slot) ||
+      // an exercise added on the day (not in the plan's session): a sensible default
+      { i: item.slot, kind: "added", ex: item.ex, alts: [], reps: [8, 12], rest: 120, note: "Added on the day. It isn't part of this session in the plan.", bonus: false, baseSets: item.planned, sets: item.planned,
+        rir: plan.phase.id === "reentry" || plan.easy ? [3, 3] : [1, 2] };
+  }
   const sized = (slot, item) => Object.assign({}, slot, { sets: item.planned });
   const doneCount = (item) => E.doneSets(item).length;
   const isBody = (ex) => ex.equip === "body" || ex.equip === "band";
@@ -313,6 +318,7 @@
       '<button type="button" class="item' + (it.skip || doneCount(it) >= it.planned ? " done" : "") + '" data-act="jump" data-i="' + i + '"><span>' + (i + 1) + ". " + esc(P().exercises[it.ex].name) + '</span><span class="v">' +
       (it.skip ? "Skipped" : doneCount(it) + " of " + it.planned) + "</span></button>").join("") + "</div>" +
       (plan.extras.length ? '<button type="button" class="btn" data-act="addExtras">Add the optional extras</button>' : "") +
+      '<button type="button" class="btn" data-act="addExList">Add another exercise</button>' +
       '<button type="button" class="btn solid" data-act="finish">Finish session</button><button type="button" class="btn quiet" data-act="discard">Throw this session away</button>');
   });
   App.on("addExtras", () => {
@@ -320,6 +326,19 @@
     const plan = planFor(sess);
     S.change((x) => { const z = x.sessions[sess.id]; plan.extras.forEach((sl) => { if (!z.items.some((it) => it.slot === sl.i)) z.items.push({ slot: sl.i, kind: "extra", planEx: sl.ex, ex: sl.ex, planned: sl.sets, sets: [], skip: false, note: "" }); }); z.u = S.now(); }, { quiet: true });
     App.closeSheet(); App.render(); App.toast("Extras added to the end.");
+  });
+  App.on("addExList", () => {
+    const sess = active(); if (!sess) return;
+    const have = sess.items.map((it) => it.ex);
+    const ids = Object.keys(P().exercises).filter((id) => have.indexOf(id) < 0 && id !== "cable-external-rotation").sort((a, b) => P().exercises[a].name.localeCompare(P().exercises[b].name));
+    App.sheet('<div class="between"><h2 class="h2">Add an exercise</h2><button type="button" class="btn" data-act="closeSheet">Close</button></div><p class="small">For anything you did that isn\'t in today\'s session. It joins the end of the list with 2 sets of 8 to 12.</p><div class="placard">' +
+      ids.map((id) => '<button type="button" class="item" data-act="addEx" data-ex="' + id + '"><span>' + esc(P().exercises[id].name) + '</span><span class="small">' + esc((P().exercises[id].main || []).join(", ")) + "</span></button>").join("") + "</div>");
+  });
+  App.on("addEx", (el) => {
+    const sess = active(); if (!sess) return;
+    const ex = el.dataset.ex; if (!P().exercises[ex]) return;
+    S.change((x) => { const z = x.sessions[sess.id]; z.items.push({ slot: 200 + z.items.length, kind: "added", planEx: ex, ex, planned: 2, sets: [], skip: false, note: "" }); z.u = S.now(); x.ui.at = z.items.length - 1; x.ui.edit = null; }, { quiet: true });
+    App.closeSheet(); window.scrollTo(0, 0); App.render();
   });
   App.on("discard", () => {
     App.sheet('<h2 class="h2">Throw this session away?</h2><p>Every set logged in it is removed. This can\'t be undone.</p>' +
