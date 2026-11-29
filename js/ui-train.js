@@ -203,6 +203,12 @@
       rirs + '<div class="rowx"><button type="button" class="btn big go grow" data-act="doneSet">' + (isDone ? "Save set" : "Done") + "</button>" +
       (isDone ? '<button type="button" class="btn" data-act="undoSet">Undo</button>' : "") + "</div></div>";
   }
+  /* Today's note for this exercise, or else the one written the last time it was done (seat height, per side, and so on). */
+  function noteHtml(s, sess, item) {
+    if (item.note) return '<div class="pad small rule exnote"><span><b>Your note today:</b> ' + esc(item.note) + "</span></div>";
+    const old = E.history(s, item.ex, null, sess.id).find((h) => h.item.note);
+    return old ? '<div class="pad small rule exnote"><span><b>Your note from ' + esc(E.when(old.session.date, sess.date)) + ":</b> " + esc(old.item.note) + "</span></div>" : "";
+  }
   function sessionView(sess) {
     const s = st(), plan = planFor(sess);
     const at = U.clamp(s.ui.at || 0, 0, sess.items.length - 1);
@@ -225,7 +231,7 @@
       '<div class="foot"><div><span style="font-size:15px;font-weight:600">' + esc(setsLine(item.planned, slot)) + '</span><span class="small">' +
       (slot.rir ? "Stop " + esc(E.rirText(slot.rir)) + (slot.rir[1] === 1 && slot.rir[0] === 1 ? " rep" : " reps") + " short of failure" : "Light weight") + "</span></div>" +
       '<button type="button" class="btn" data-act="' + (clip ? "clipMenu" : "film") + '" data-ex="' + esc(item.ex) + '">' + App.icon("camera") + "<span>" + (clip ? "My clip" : "Film my own") + "</span></button></div>" +
-      (slot.note ? '<div class="pad small rule">' + esc(slot.note) + "</div>" : "") + "</section>";
+      (slot.note ? '<div class="pad small rule">' + esc(slot.note) + "</div>" : "") + noteHtml(s, sess, item) + "</section>";
 
     if (item.skip) {
       h += '<div class="flag">Skipped today. <button type="button" class="btn quiet" data-act="unskip">Bring it back</button></div>';
@@ -319,6 +325,7 @@
       (it.skip ? "Skipped" : doneCount(it) + " of " + it.planned) + "</span></button>").join("") + "</div>" +
       (plan.extras.length ? '<button type="button" class="btn" data-act="addExtras">Add the optional extras</button>' : "") +
       '<button type="button" class="btn" data-act="addExList">Add another exercise</button>' +
+      '<div class="field"><label for="sessnote">Note for this session</label><textarea id="sessnote" data-focus="no" data-chg="setSessNote" placeholder="Cut short, felt strong, gym was packed">' + esc(sess.note || "") + "</textarea></div>" +
       '<button type="button" class="btn solid" data-act="finish">Finish session</button><button type="button" class="btn quiet" data-act="discard">Throw this session away</button>');
   });
   App.on("addExtras", () => {
@@ -454,6 +461,7 @@
   App.on("dropSet", () => { const c = cur(); if (!c) return; S.change((x) => { const it = x.sessions[c.sess.id].items[c.at]; it.planned = Math.max(Math.max(1, doneCount(it)), it.planned - 1); x.sessions[c.sess.id].u = S.now(); x.ui.edit = null; }, { quiet: true }); App.closeSheet(); App.render(); });
   App.on("skip", () => { const c = cur(); if (!c) return; S.change((x) => { x.sessions[c.sess.id].items[c.at].skip = true; x.sessions[c.sess.id].u = S.now(); x.ui.edit = null; }, { quiet: true }); App.closeSheet(); App.render(); });
   App.onChange("setInc", (el) => { const c = cur(); if (!c) return; S.change((x) => { x.settings.inc = x.settings.inc || {}; x.settings.inc[c.item.ex] = Number(el.value); x.settings.u = S.now(); }, { quiet: true }); });
+  App.onChange("setSessNote", (el) => { const sess = active(); if (!sess) return; S.change((x) => { x.sessions[sess.id].note = el.value.trim().slice(0, 500); x.sessions[sess.id].u = S.now(); }, { quiet: true }); });
   App.onChange("setNote", (el) => { const c = cur(); if (!c) return; S.change((x) => { x.sessions[c.sess.id].items[c.at].note = el.value.trim().slice(0, 500); x.sessions[c.sess.id].u = S.now(); }, { quiet: true }); });
 
   /* ---------- your own clips ---------- */

@@ -175,6 +175,7 @@ button.chip { min-height: 36px; }
 .veil { position: fixed; inset: 0; z-index: 20; background: rgba(22, 24, 27, 0.55); display: flex; align-items: flex-end; justify-content: center; }
 .sheet { width: 100%; max-width: 480px; max-height: 88dvh; overflow: auto; background: var(--lam); border: 2px solid var(--ink); border-bottom: 0; border-radius: 16px 16px 0 0;
   padding: 14px 16px calc(env(safe-area-inset-bottom, 0px) + 18px); display: flex; flex-direction: column; gap: 12px; }
+.sheet > * { flex-shrink: 0; }
 .sheet .placard { background: #fff; }
 .toast { position: fixed; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top, 0px) + 10px); z-index: 30; width: max-content; background: var(--ink); color: var(--lam);
   border-radius: 8px; padding: 10px 14px; font-weight: 600; font-size: 14.5px; max-width: 88vw; text-align: center; }

@@ -144,7 +144,18 @@
       const sameW = sets.every((s) => (s.w || 0) >= w0);
       const enough = sets.length >= Math.min(n, last.item.planned || sets.length);
       const allTop = sets.every((s) => s.r >= hi);
-      if (enough && sameW && rirOk && allTop) {
+      // The weight went up from set to set (finding a weight) and the heaviest set still made the range:
+      // that weight is the working weight now. It only goes up again once every set reaches the top there.
+      const top = sets[sets.length - 1], wTop = top.w || 0;
+      const ramped = sets.length > 1 && wTop > w0 && top.r >= lo && sets.every((s, i) => !i || (s.w || 0) >= (sets[i - 1].w || 0));
+      if (ramped) {
+        const aim = U.clamp(top.r, lo, hi);
+        for (let i = 0; i < n; i++) targets.push({ w: wTop, lo, hi, aim });
+        kind = "hold";
+        title = cap(wText(wTop, body)) + " for every set";
+        detail = cap(day) + " you worked up to " + wText(wTop, body) + " and got " + top.r + ". Aim for " + aim + " on each set." +
+          (last.session.phase === "reentry" && ph !== "reentry" ? " Re-entry is over, so stop " + rt + " short now." : "");
+      } else if (enough && sameW && rirOk && allTop) {
         const inc = incFor(state, exId), w = round(w0 + inc);
         for (let i = 0; i < n; i++) targets.push({ w, lo, hi, aim: lo });
         kind = "up";
