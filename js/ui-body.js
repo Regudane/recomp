@@ -115,11 +115,12 @@
   const acts = { weighOther: () => document.querySelector('[data-act="weighOther"]') ? document.querySelector('[data-act="weighOther"]').click() : App.closeSheet() };
 
   /* ---------- daily tick ---------- */
-  function foodDay(date) { const f = P().food; return f.high.days.indexOf(U.dow(date)) >= 0 ? f.high : f.low; }
+  const foodDay = (date) => E.foodOn(date);
   function creatineOn(date) { const c = st().settings.creatineStart; return !!c && date >= c; }
   function tickScore(date) {
     const t = st().ticks[date] || {}, f = P().food;
-    const parts = [!!t.template, (t.shakes || 0) >= 1, (t.steps || 0) >= f.steps[0], (t.sleep || 0) >= f.sleep];
+    // The plan's count of shakes is the target: one on a weekday, two on a Friday to Sunday day.
+    const parts = [!!t.template, (t.shakes || 0) >= (foodDay(date).shakes || 1), (t.steps || 0) >= f.steps[0], (t.sleep || 0) >= f.sleep];
     if (creatineOn(date)) parts.push(!!t.creatine);
     return { done: parts.filter(Boolean).length, of: parts.length, any: !!(t.template || t.shakes || t.steps || t.sleep || t.creatine) };
   }
@@ -127,7 +128,7 @@
     const t = st().ticks[date] || {}, fd = foodDay(date), f = P().food;
     const tog = (key, label, on) => '<button type="button" class="toggle' + (on ? " on" : "") + '" data-act="tick" data-key="' + key + '" data-date="' + date + '" aria-pressed="' + (on ? "true" : "false") + '"><span class="box">' + (on ? App.icon("check") : "") + "</span><span>" + label + "</span></button>";
     return '<div class="stack"><div class="wrap">' + tog("template", "Meals to the template", !!t.template) + (creatineOn(date) ? tog("creatine", "Creatine", !!t.creatine) : "") + "</div>" +
-      '<div class="step"><span class="lab">Protein shakes today (plan: ' + fd.shakes + (fd.shakes === 2 ? ", or spend one on a meal out" : "") + ')</span><div class="opts">' +
+      '<div class="step"><span class="lab">Protein shakes today (plan: ' + fd.shakes + ')</span><div class="opts">' +
       [0, 1, 2, 3].map((n) => '<button type="button" class="opt' + ((t.shakes || 0) === n ? " on" : "") + '" data-act="tickShakes" data-n="' + n + '" data-date="' + date + '">' + n + "</button>").join("") + "</div></div>" +
       '<div class="grid2"><div class="field"><label for="tk-steps-' + date + '">Steps (aim ' + f.steps[0].toLocaleString("en-AU") + " to " + f.steps[1].toLocaleString("en-AU") + ')</label><input id="tk-steps-' + date + '" class="inp" inputmode="numeric" autocomplete="off" data-chg="tickNum" data-key="steps" data-date="' + date + '" value="' + (t.steps || "") + '"></div>' +
       '<div class="field"><label for="tk-sleep-' + date + '">Sleep, hours (aim ' + f.sleep + ' or more)</label><input id="tk-sleep-' + date + '" class="inp" inputmode="decimal" autocomplete="off" data-chg="tickNum" data-key="sleep" data-date="' + date + '" value="' + (t.sleep || "") + '"></div></div></div>';

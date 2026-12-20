@@ -37,6 +37,14 @@
     if (w.session === "topup" && date < P().topupsFrom) return null;
     return w.session;
   }
+  /* Which food day a date is. The weekday decides, except inside a dated run of higher days (the Christmas break,
+     Bali week), where every day eats at the Friday to Sunday level. Returns that day's settings plus high and run. */
+  function foodOn(date) {
+    const f = P().food;
+    const run = (f.highRuns || []).find((r) => date >= r.from && date <= r.to) || null;
+    const high = !!run || f.high.days.indexOf(U.dow(date)) >= 0;
+    return Object.assign({}, high ? f.high : f.low, { high, run });
+  }
   /* The next gym session on or after a date: { key, date }. */
   function nextGym(date) {
     for (let i = 0; i < 8; i++) {
@@ -324,6 +332,6 @@
     return { weeks: wk, waist: ws, stalled: stalled(state) };
   }
 
-  G.RCE = { phaseOn, rirRange, rirText, setCount, sessionKeyFor, nextGym, build, sessionsSorted, doneSets, history, incFor, coach, e1rm, series, exercisesDone, stalled,
+  G.RCE = { phaseOn, rirRange, rirText, setCount, sessionKeyFor, foodOn, nextGym, build, sessionsSorted, doneSets, history, incFor, coach, e1rm, series, exercisesDone, stalled,
     muscleSets, plannedMuscleSets, weightOn, sevenDay, weeks, waistSeries, scaleVerdict, goalCountdown, isCheckIn, checkInSummary, when };
 })();

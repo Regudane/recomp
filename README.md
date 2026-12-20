@@ -25,6 +25,11 @@ open its address in Safari on the iPhone, then Share, Add to Home Screen.
   muscle, a half for a helper). Tapping a muscle shows what it does, what trains it in the plan, and this
   week's exercises for it. The words come from the plan file (`muscleInfo`), the list from the plan's sessions.
   A muscle the plan's `muscles` list doesn't name is left out of the count.
+- **Food days.** The plan file says what a weekday and a Friday to Sunday day hold (`food.low.meals`,
+  `food.high.meals`, a row per meal), what one serve of the week's batch meal is (`food.serve`), and any dated
+  run where every day eats at the higher level (`food.highRuns`, such as a holiday break). The Plan tab lists
+  them with today's kind of day first, and the daily tick takes its calories and its count of shakes from the
+  same place (`foodOn` in `js/engine.js`). A plan without those fields shows its one-line `food.note` instead.
 - **Rest alerts on the lock screen.** An iPhone only lets a web app reach the lock screen through a push
   notification, and a push has to be handed to Apple at the moment it is due. So when a rest starts, the phone
   builds the notification itself (`js/push.js`: encrypted for that phone, signed with the app's key) and gives

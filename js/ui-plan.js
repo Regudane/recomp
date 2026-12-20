@@ -32,11 +32,21 @@
     }
     return '<section class="placard"><div class="strip"><h2 class="h2">This week</h2></div>' + rows + "</section>";
   }
+  /* What a food day holds, when the plan spells it out: a row per meal. Today's kind of day is listed first. */
+  function foodDayBlock(kind, isToday) {
+    if (!kind.meals || !kind.meals.length) return "";
+    return '<div class="stack" style="gap:2px"><span class="lab">' + esc(kind.name || "") + (isToday ? ' <span class="tag">Today</span>' : "") + '</span><table class="t"><tbody>' +
+      kind.meals.map((m) => '<tr><td style="white-space:nowrap;font-weight:600">' + esc(m[0]) + '</td><td class="small">' + esc(m[1]) + "</td></tr>").join("") + "</tbody></table></div>";
+  }
   function foodCard() {
-    const f = P().food, d = U.today(), high = f.high.days.indexOf(U.dow(d)) >= 0, today = high ? f.high : f.low;
+    const f = P().food, d = U.today(), today = E.foodOn(d);
+    const days = today.high ? foodDayBlock(f.high, true) + foodDayBlock(f.low, false) : foodDayBlock(f.low, true) + foodDayBlock(f.high, false);
     return '<section class="placard"><div class="strip line"><h2 class="h2">Food</h2><span class="chip">Today ' + today.kcal.toLocaleString("en-AU") + " kcal</span></div><div class=\"pad\">" +
       '<div class="grid3"><div class="stack" style="gap:0"><span class="lab">Mon to Thu</span><span class="num" style="font-size:24px">' + f.low.kcal.toLocaleString("en-AU") + '</span></div><div class="stack" style="gap:0"><span class="lab">Fri to Sun</span><span class="num" style="font-size:24px">' + f.high.kcal.toLocaleString("en-AU") + '</span></div><div class="stack" style="gap:0"><span class="lab">Protein, daily</span><span class="num" style="font-size:24px">' + f.protein + " g+</span></div></div>" +
-      (f.note ? '<span class="small">' + esc(f.note) + "</span>" : "") + "</div></section>";
+      (today.run ? '<span class="small" style="font-weight:600">' + esc(today.run.name) + ": eat at the Friday to Sunday level every day until " + U.short(today.run.to) + ".</span>" : "") +
+      days +
+      (f.serve ? '<div class="stack" style="gap:2px"><span class="lab">' + esc(f.serve.title) + '</span><span style="font-size:14.5px">' + esc(f.serve.text) + "</span>" + (f.serve.note ? '<span class="small">' + esc(f.serve.note) + "</span>" : "") + "</div>" : "") +
+      (!days && f.note ? '<span class="small">' + esc(f.note) + "</span>" : "") + "</div></section>";
   }
   function rulesCard() {
     return '<section class="placard"><div class="strip"><h2 class="h2">How to progress</h2></div><div class="pad small">' +
