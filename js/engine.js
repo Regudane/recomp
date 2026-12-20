@@ -49,7 +49,9 @@
   function build(key, date, o) {
     o = o || {};
     const s = P().sessions[key], ph = phaseOn(date);
-    const mk = (slot, i, kind) => ({
+    // A slot can change on a date: slot.then = { from: "2027-01-04", ex, reps, ... } replaces those fields from that day on.
+    const dated = (slot) => (slot.then && slot.then.from && date >= slot.then.from ? Object.assign({}, slot, slot.then) : slot);
+    const mk = (raw, i, kind, slot) => (slot = dated(raw), {
       i, kind, ex: slot.ex, alts: slot.alts || [], reps: slot.reps, rest: slot.rest || 0, note: slot.note || "", bonus: !!slot.bonus, baseSets: slot.sets,
       sets: kind === "prep" ? slot.sets : setCount(slot, ph.id, o),
       rir: kind === "prep" ? null : (ph.id === "reentry" || o.easy) ? [3, 3] : rirRange(slot.rir),
@@ -57,6 +59,7 @@
     const slots = [];
     if (s.prep) slots.push(mk(s.prep, -1, "prep"));
     s.slots.forEach((sl, i) => slots.push(mk(sl, i, "main")));
+    slots.forEach((sl) => { sl.side = !!(P().exercises[sl.ex] || {}).side; });
     return { key, name: s.name, short: s.short, where: s.where, warmup: s.warmup, phase: ph, easy: !!o.easy, slots, extras: (s.extras || []).map((sl, i) => mk(sl, 100 + i, "extra")) };
   }
 
@@ -144,16 +147,26 @@
       const sameW = sets.every((s) => (s.w || 0) >= w0);
       const enough = sets.length >= Math.min(n, last.item.planned || sets.length);
       const allTop = sets.every((s) => s.r >= hi);
-      // The weight went up from set to set (finding a weight) and the heaviest set still made the range:
-      // that weight is the working weight now. It only goes up again once every set reaches the top there.
+      // The weight changed from set to set last time (finding a weight). The working weight is where it ended up,
+      // as long as that set made the rep range. If the last set fell short (too big a jump), it is the heaviest
+      // weight that did make the range. It only goes up again once every set reaches the top there.
       const top = sets[sets.length - 1], wTop = top.w || 0;
-      const ramped = sets.length > 1 && wTop > w0 && top.r >= lo && sets.every((s, i) => !i || (s.w || 0) >= (sets[i - 1].w || 0));
-      if (ramped) {
-        const aim = U.clamp(top.r, lo, hi);
-        for (let i = 0; i < n; i++) targets.push({ w: wTop, lo, hi, aim });
+      const mixed = sets.some((s) => (s.w || 0) !== w0);
+      if (mixed) {
+        let work = top, why = wTop > w0 ? "up" : "down";
+        if (top.r < lo) {
+          const made = sets.filter((s) => s.r >= lo);
+          work = made.length ? made.reduce((a, s) => ((s.w || 0) >= (a.w || 0) ? s : a), made[0]) : sets.reduce((a, s) => ((s.w || 0) < (a.w || 0) ? s : a), sets[0]);
+          why = "over";
+        }
+        const wWork = work.w || 0, aim = U.clamp(work.r, lo, hi);
+        for (let i = 0; i < n; i++) targets.push({ w: wWork, lo, hi, aim });
         kind = "hold";
-        title = cap(wText(wTop, body)) + " for every set";
-        detail = cap(day) + " you worked up to " + wText(wTop, body) + " and got " + top.r + ". Aim for " + aim + " on each set." +
+        title = cap(wText(wWork, body)) + " for every set";
+        detail = (why === "up" ? cap(day) + " you worked up to " + wText(wWork, body) + " and got " + work.r + "."
+          : why === "down" ? cap(day) + " you came down to " + wText(wWork, body) + " and got " + work.r + "."
+          : cap(day) + " " + wText(wTop, body) + " only gave you " + top.r + ", so stay on " + wText(wWork, body) + ".") +
+          " Aim for " + aim + " on each set." +
           (last.session.phase === "reentry" && ph !== "reentry" ? " Re-entry is over, so stop " + rt + " short now." : "");
       } else if (enough && sameW && rirOk && allTop) {
         const inc = incFor(state, exId), w = round(w0 + inc);

@@ -22,6 +22,7 @@
   Sync.onChange((what) => { if ((what === "plan" || !window.RC_PLAN || App.tab === "plan") && calm()) App.render(); });
 
   if (A.signedIn()) Sync.run();
+  if (window.RCPush) window.RCPush.verify();
   else if (A.configured() && A.user() && A.maySilent() && !T.active() && navigator.onLine) A.silent().catch(() => {});
 
   let day = U.today();

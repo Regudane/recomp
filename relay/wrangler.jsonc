@@ -1,0 +1,15 @@
+{
+  // The Recomp relay: passes a ready-made, encrypted rest-over notification to the phone's push service on time.
+  "name": "recomp-relay",
+  "main": "src/index.js",
+  "compatibility_date": "2025-10-01",
+  "workers_dev": true,
+  "durable_objects": { "bindings": [{ "name": "TIMER", "class_name": "Timer" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Timer"] }],
+  "vars": {
+    // Which web pages may call this, and which signing key it trusts. Neither is a secret.
+    "ALLOW_ORIGINS": "https://regudane.github.io",
+    "VAPID_PUBLIC_KEYS": "BJmR-nmqDBb41Hg0cALzHPrMPuBhQBqPZdUMLsaYRYrSz6TxOZln-5EzrHZzVHmwZS_TbFpP7spWzPRdpHuC7h8"
+  },
+  "observability": { "enabled": true }
+}

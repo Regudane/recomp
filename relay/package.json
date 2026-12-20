@@ -1,0 +1,8 @@
+{
+  "name": "recomp-relay",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Passes a ready-made, encrypted rest-over notification to the phone's push service on time.",
+  "scripts": { "deploy": "wrangler deploy", "dev": "wrangler dev" },
+  "devDependencies": { "wrangler": "^4.0.0" }
+}

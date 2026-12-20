@@ -23,9 +23,11 @@
     let rows = "";
     for (let i = 0; i < 7; i++) {
       const k = U.addDays(mon, i), w = P().week[U.dow(k)], key = E.sessionKeyFor(k);
-      const done = E.sessionsSorted(s).some((x) => x.date === k && x.end);
+      const did = E.sessionsSorted(s).filter((x) => x.date === k && x.end), done = did.length > 0;
+      // The tick means "trained that day". If it wasn't the session the plan lists for the day, say which it was.
+      const other = done && !did.some((x) => x.key === key) ? did.map((x) => (P().sessions[x.key] || {}).name || "a session").join(" and ") : "";
       const label = w.session === "topup" && !key ? w.label.replace(/,? ?[Oo]ptional top-up,? ?/, "").replace(/^Work$/, "Work") || "Work" : w.label;
-      rows += '<div class="item' + (k < d && !done ? " done" : "") + '"><span class="stack" style="gap:0"><span style="font-weight:' + (k === d ? 700 : 600) + '">' + U.DAYS[U.dow(k)] + (k === d ? ' <span class="tag">Today</span>' : "") + '</span><span class="small">' + esc(label.charAt(0).toUpperCase() + label.slice(1)) + (key && key !== "topup" ? ", " + esc(P().sessions[key].where.replace(/^Either/, "either")) : "") + "</span></span>" +
+      rows += '<div class="item' + (k < d && !done ? " done" : "") + '"><span class="stack" style="gap:0"><span style="font-weight:' + (k === d ? 700 : 600) + '">' + U.DAYS[U.dow(k)] + (k === d ? ' <span class="tag">Today</span>' : "") + '</span><span class="small">' + esc(label.charAt(0).toUpperCase() + label.slice(1)) + (key && key !== "topup" ? ", " + esc(P().sessions[key].where.replace(/^Either/, "either")) : "") + "</span>" + (other ? '<span class="small" style="font-weight:600">You did ' + esc(other.charAt(0).toLowerCase() + other.slice(1)) + " instead</span>" : "") + "</span>" +
         (done ? '<span class="box on">' + App.icon("check") + "</span>" : "") + "</div>";
     }
     return '<section class="placard"><div class="strip"><h2 class="h2">This week</h2></div>' + rows + "</section>";
@@ -53,13 +55,37 @@
     h += '<button type="button" class="btn" data-act="exportLog">Download a copy</button><button type="button" class="btn" data-act="importLog">Load a copy</button></div></div></section>';
     return h;
   }
+  /* Rest alerts on the lock screen (js/push.js). */
+  function alertCard() {
+    const Pu = window.RCPush;
+    if (!Pu) return "";
+    const s = Pu.status();
+    let body = "";
+    if (s.state === "on") {
+      body = "<span><strong>On.</strong> When a rest ends, the phone shows \u201cRest over\u201d on the lock screen and taps your watch. It needs signal at the gym.</span>" +
+        (s.last && !s.last.ok && s.last.msg ? '<div class="flag">Last rest: ' + esc(s.last.msg) + "</div>" : "") +
+        '<div class="wrap"><button type="button" class="btn" data-act="pushTest">Send a test in 10 seconds</button><button type="button" class="btn" data-act="pushOff">Turn off</button></div>';
+    } else if (s.state === "off") {
+      body = "<span>Off. Turn it on and the phone asks once whether Recomp may send notifications. Tap Allow.</span>" +
+        '<button type="button" class="btn big go" data-act="pushOn">Turn on lock-screen alerts</button>';
+    } else if (s.state === "denied") {
+      body = "<span>Notifications are turned off for Recomp on this phone. Open the iPhone\u2019s Settings, then Notifications, then Recomp, and turn on Allow Notifications. Then come back here.</span>";
+    } else if (s.state === "norelay") {
+      body = "<span>Not ready yet. The small relay that sends the alert on time isn\u2019t set up. Claude does that with you once, after you\u2019ve made a free Cloudflare account.</span>";
+    } else if (s.state === "noconfig") {
+      body = A.signedIn() ? "<span>Not ready yet. Tap \u201cSave to OneDrive now\u201d above so the app can fetch its alert settings.</span>" : "<span>Sign in above first. The alert\u2019s settings are kept in your OneDrive.</span>";
+    } else {
+      body = "<span>This only works when Recomp is opened from its Home Screen icon on the iPhone.</span>";
+    }
+    return '<section class="placard" id="alert-card"><div class="strip"><h2 class="h2">Rest alert on the lock screen</h2><span class="sub">For when the phone is locked or you\u2019re in another app</span></div><div class="pad">' + body + "</div></section>";
+  }
   function settingsCard() {
     const x = st().settings;
     const tog = (key, label, on) => '<button type="button" class="toggle' + (on ? " on" : "") + '" data-act="setting" data-key="' + key + '" aria-pressed="' + (on ? "true" : "false") + '"><span class="box">' + (on ? App.icon("check") : "") + "</span><span>" + label + "</span></button>";
     return '<section class="placard"><div class="strip"><h2 class="h2">Settings</h2></div><div class="pad">' +
       '<div class="wrap">' + tog("sound", "Beep when rest ends", x.sound !== false) + tog("extraSets", esc(P().extraSetsLabel || "Extra sets in the later block"), x.extraSets !== false) + "</div>" +
-      '<div class="field"><label for="set-creatine">Creatine start date (the day after your first DEXA)</label><input id="set-creatine" type="date" data-chg="creatineDate" value="' + esc(x.creatineStart || "") + '"></div>' +
-      '<span class="tiny">The beep only plays while the app is open on screen. The screen stays awake during a session so the timer is always in view.</span></div></section>';
+      '<div class="field"><label for="set-creatine">Creatine start date (it joins the daily tick from that day)</label><input id="set-creatine" type="date" data-chg="creatineDate" value="' + esc(x.creatineStart || "") + '"></div>' +
+      '<span class="tiny">The beep only plays while the app is open on screen, and the screen stays awake during a session. For a locked phone, use the rest alert above.</span></div></section>';
   }
   function aboutCard() {
     return '<section class="placard"><div class="pad small"><span><strong>Recomp ' + esc((window.RC_CONFIG || {}).version || "") + "</strong>, plan " + esc(P().version) + ". Built by Claude" + (P().owner ? " for " + esc(P().owner) : "") + ".</span>" +
@@ -67,11 +93,28 @@
       "<span>Typeface: Barlow, under the SIL Open Font License.</span>" + (window.RCApp.updateReady ? '<button type="button" class="btn go" data-act="updateApp">Update the app</button>' : "") + "</div></section>";
   }
   App.view("plan", () => '<div class="head"><div><span class="kicker">' + esc(U.nice(U.today())) + '</span><h1 class="title">Plan</h1></div></div>' +
-    timeline() + weekCard() + foodCard() + rulesCard() + backupCard() + settingsCard() + aboutCard());
+    timeline() + weekCard() + foodCard() + rulesCard() + backupCard() + alertCard() + settingsCard() + aboutCard());
 
   App.on("signIn", () => { if (window.RC_PLAN && window.RCTrain.active()) return App.toast("Finish your session first. Signing in reloads the app."); A.signIn().catch((e) => App.toast((e && e.message) || "Sign-in couldn't start.")); });
   App.on("signOut", () => { A.signOut(); App.render(); App.toast("Signed out. Your log stays on this phone."); });
   App.on("syncNow", async () => { App.toast(window.RC_PLAN ? "Saving to OneDrive." : "Looking in OneDrive."); await Sync.run({ plan: true }); App.render(); if (window.RC_PLAN) App.toast(Sync.status().text, 3500); });
+  // enable() has to be the first thing the tap does: the phone only asks about notifications in answer to a tap.
+  App.on("pushOn", () => {
+    window.RCPush.enable().then(() => { App.render(); App.toast("Lock-screen alerts are on. Send a test to see one.", 4000); })
+      .catch((e) => { App.render(); App.toast((e && e.message) || "That didn\u2019t work. Try again.", 5000); });
+  });
+  App.on("pushOff", async () => { await window.RCPush.disable(); App.render(); App.toast("Lock-screen alerts are off."); });
+  App.on("pushTest", async () => {
+    const ok = await window.RCPush.schedule({ at: Date.now() + 10000, title: "Rest over", body: "Test alert from Recomp" });
+    if (!ok) { const l = window.RCPush.status().last; App.render(); return App.toast((l && l.msg) || "The test couldn\u2019t be set.", 5000); }
+    App.toast("Lock the phone now. The test arrives in 10 seconds.", 6000);
+    setTimeout(async () => {
+      const r = await window.RCPush.lastResult();
+      if (!r || !r.status) return;
+      App.toast(r.status >= 200 && r.status < 300 ? "The test was handed to the phone\u2019s notification service." : "The notification service refused the test (" + r.status + "). Tell Claude.", 6000);
+    }, 16000);
+  });
+  if (window.RCPush) window.RCPush.onChange(() => { const a = document.activeElement; if (App.tab === "plan" && window.RC_PLAN && !App.sheetOpen() && !(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) App.render(); });
   App.on("setting", (el) => { const k = el.dataset.key; S.change((x) => { x.settings[k] = x.settings[k] === false; x.settings.u = S.now(); }, { quiet: true }); App.render(); });
   App.onChange("creatineDate", (el) => { S.change((x) => { x.settings.creatineStart = el.value || null; x.settings.u = S.now(); }, { quiet: true }); App.toast(el.value ? "Creatine goes on the daily tick from " + U.short(el.value) + "." : "Creatine taken off the daily tick."); });
   App.on("exportLog", () => {

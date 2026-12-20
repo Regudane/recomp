@@ -8,5 +8,5 @@ window.RC_CONFIG = {
   clientId: "e87d8d85-f150-4139-9499-35d30b51d24f",
   tenantId: "54c351fc-5d25-42f9-9e27-d831f522613b",
   folder: "Apps/Recomp",
-  version: "0.1.0",
+  version: "0.2.0",
 };

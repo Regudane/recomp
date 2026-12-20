@@ -43,20 +43,22 @@
   }
   App.view("progress", () => '<div class="head"><div><span class="kicker">' + esc(U.nice(U.today())) + '</span><h1 class="title">Progress</h1></div></div>' + weekCard() + liftsCard() + historyCard());
 
-  function setText(x, ex) { return T.wLabel(x.w || 0, ex) + " &times; " + x.r + (x.rir == null ? "" : ' <span class="tiny">(' + (x.rir >= 4 ? "4+" : x.rir) + " left)</span>"); }
+  function setText(x, ex, light) { return T.wLabel(x.w || 0, ex, light) + " &times; " + x.r + (x.rir == null ? "" : ' <span class="tiny">(' + (x.rir >= 4 ? "4+" : x.rir) + " left)</span>"); }
   function openSession(id) {
     const x = st().sessions[id]; if (!x || x.del) return;
     let h = '<div class="between"><div class="stack" style="gap:0"><h2 class="h2">' + esc(P().sessions[x.key].name) + (x.easy ? " (easy)" : "") + '</h2><span class="small">' + esc(U.nice(x.date)) + ", " + esc(T.summary(x)) + '</span></div><button type="button" class="btn" data-act="closeSheet">Close</button></div>' +
       (x.note ? '<p class="small sessnote">' + esc(x.note) + "</p>" : "") + '<div class="placard">';
+    const fix = x.end ? '<button type="button" class="btn" data-act="fixSession" data-id="' + esc(x.id) + '">Fix a set in this session</button>' : "";
     h += x.items.map((it) => {
       const ex = P().exercises[it.ex] || { name: it.ex, equip: "machine" }, sets = E.doneSets(it);
       return '<div class="item" style="align-items:flex-start"><span class="stack" style="gap:2px;min-width:0"><span style="font-weight:600">' + esc(ex.name) + "</span>" + (it.note ? '<span class="tiny">' + esc(it.note) + "</span>" : "") + '</span><span class="stack" style="gap:2px;align-items:flex-end;text-align:right;flex:none;white-space:nowrap">' +
-        (it.skip ? '<span class="small">Skipped</span>' : sets.length ? sets.map((z) => '<span class="num" style="font-size:17px">' + setText(z, ex) + "</span>").join("") : '<span class="small">No sets</span>') + "</span></div>";
+        (it.skip ? '<span class="small">Skipped</span>' : sets.length ? sets.map((z) => '<span class="num" style="font-size:17px">' + setText(z, ex, it.kind === "prep") + "</span>").join("") : '<span class="small">No sets</span>') + "</span></div>";
     }).join("") + "</div>";
-    h += '<button type="button" class="btn quiet" data-act="sessionDelete" data-id="' + id + '">Delete this session</button>';
+    h += fix + '<button type="button" class="btn quiet" data-act="sessionDelete" data-id="' + id + '">Delete this session</button>';
     App.sheet(h);
   }
   App.on("openSession", (el) => openSession(el.dataset.id));
+  App.on("fixSession", (el) => { if (window.RCTrain.reopen(el.dataset.id)) App.toast("Session open again. Tap a set to change it, then Finish.", 4200); });
   App.on("sessionDelete", (el) => {
     App.sheet('<h2 class="h2">Delete this session?</h2><p>Its sets leave your history and your targets go back to the session before it.</p>' +
       '<button type="button" class="btn big solid" data-act="sessionDeleteGo" data-id="' + el.dataset.id + '">Yes, delete it</button><button type="button" class="btn" data-act="closeSheet">Keep it</button>');

@@ -70,6 +70,8 @@
     let err = null;
     try {
       if (await pullPlan(!window.RC_PLAN || (opts && opts.plan))) tell("plan");
+      // The lock-screen alert's settings live beside the plan. Never let them hold up the log.
+      try { if (window.RCPush) await window.RCPush.pullConfig(!!(opts && opts.plan)); } catch (e) {}
       for (let attempt = 0; attempt < 2; attempt++) {
         const edits = S.get().meta.edits || 0;
         const remote = await Gr.readJson(LOG());

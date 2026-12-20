@@ -50,6 +50,10 @@ a { color: var(--ink); }
 .pad { padding: 10px 14px 12px; display: flex; flex-direction: column; gap: 8px; }
 .foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 8px 7px 14px; border-top: 2px solid var(--ink); }
 .foot > div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.acts { display: flex; gap: 8px; padding: 8px; border-top: 1.5px solid var(--ink); }
+.acts .btn { flex: 1; min-width: 0; justify-content: center; }
+.warm { display: flex; gap: 8px; align-items: baseline; }
+.warm .tag { flex: none; }
 .rule { border-top: 1.5px solid var(--ink); }
 .chip { color: var(--ink); font-family: var(--cond); font-weight: 600; font-size: 17px; line-height: 1.2; border: 2px solid var(--ink); border-radius: 6px; padding: 3px 10px 4px; background: var(--lam); white-space: nowrap; }
 button.chip { min-height: 36px; }
@@ -95,6 +99,8 @@ button.chip { min-height: 36px; }
 .set.next { background: var(--pale); }
 .set.later { color: var(--soft); }
 .set .tick { display: flex; align-items: center; justify-content: center; height: 46px; }
+.set .prev { grid-column: 2 / 5; font-size: 12px; font-weight: 500; color: var(--soft); margin-top: -7px; padding-bottom: 7px; }
+.set.done .prev { color: var(--line); }
 .box { width: 26px; height: 26px; border-radius: 6px; border: 2px solid var(--line); background: var(--lam); display: flex; align-items: center; justify-content: center; }
 .set.next .box { border-color: var(--ink); }
 .box.on { width: 30px; height: 30px; background: var(--ink); border-color: var(--ink); color: var(--lam); }
@@ -137,6 +143,10 @@ button.chip { min-height: 36px; }
 /* lists and forms */
 .item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 14px; border: 0; border-top: 1.5px solid var(--ink); background: var(--lam); width: 100%; text-align: left; min-height: 48px; }
 .item:first-child { border-top: 0; }
+.item.pick { justify-content: flex-start; gap: 12px; padding: 8px 12px; }
+.item .grow2 { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.thumb { width: 54px; height: 54px; flex: none; border-radius: 7px; border: 1.5px solid var(--ink); background: var(--sky); object-fit: contain; display: block; }
+.btn .icon { flex: none; }
 .item .v { font-family: var(--cond); font-weight: 700; font-size: 20px; white-space: nowrap; }
 .item.done { color: var(--soft); }
 .field { display: flex; flex-direction: column; gap: 4px; }
