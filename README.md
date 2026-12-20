@@ -10,6 +10,14 @@ open its address in Safari on the iPhone, then Share, Add to Home Screen.
   The app's address has to be listed there as a single-page-app redirect address.
 - **Works offline.** `sw.js` keeps the app's files and every exercise picture on the phone. Change `VERSION`
   in `sw.js` (and `version` in `config.js`) with every release.
+- **Updates itself.** A phone downloads a new version in the background and switches to it without being
+  asked. The open page reloads onto it at once if nothing is going on; during a session, or while something
+  is being typed, it waits until the app is next brought to the front (`js/boot.js`).
+- **The icon is a dark tile on purpose.** An iPhone set to Dark icons swaps a bright icon background for a
+  dark one and leaves the glyph alone, so a yellow tile with a black dumbbell came out black on black. A web
+  app can't supply a separate dark icon, so the one icon has to work in every appearance. An iPhone also
+  keeps the icon it was given when the app was added to the Home Screen: to show a new one, the app has to
+  be removed and added again, which is why the Home Screen icon has its own file name (`icons/app-180.png`).
 - **The plan** is `Apps/Recomp/data/plan.json` in OneDrive. The app fetches it at sign-in and keeps it on the
   phone. `js/plan.js` only loads it; it holds no plan of its own. A slot in a session can carry a dated change
   (`then: { from, ex, ... }`), which is how an exercise comes back into the plan on a set day.

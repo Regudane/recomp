@@ -34,15 +34,37 @@
 
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
     try {
+      /*
+        New versions apply themselves. The service worker downloads a new version in the background and takes
+        over as soon as it has every file. This page then reloads onto it, unless a session is under way or
+        something is being typed: then it waits, and reloads when the app is next brought to the front, opened
+        again, or told to from the Plan tab.
+      */
+      const had = !!navigator.serviceWorker.controller; // false on the very first visit: nothing to switch from
       const reg = await navigator.serviceWorker.register("sw.js");
-      const ready = (w) => { if (!w) return; App.updateReady = true; App.applyUpdate = () => w.postMessage("skip"); if (!T.active()) App.toast("A new version is ready. Update it from the Plan tab.", 5000); if (App.tab === "plan" && calm()) App.render(); };
-      if (reg.waiting && navigator.serviceWorker.controller) ready(reg.waiting);
+      let reloaded = false;
+      const swap = () => { if (reloaded) return; reloaded = true; location.reload(); };
+      const free = () => !T.active() && calm();
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        if (!had) return;
+        if (free()) return swap();
+        App.updateReady = true; App.applyUpdate = swap;
+        if (App.tab === "plan" && calm()) App.render();
+      });
+      // A worker from before 0.2.1 waits to be told. Tell it.
+      const nudge = (w) => { if (w && navigator.serviceWorker.controller) w.postMessage("skip"); };
+      nudge(reg.waiting);
       reg.addEventListener("updatefound", () => {
         const w = reg.installing;
-        if (w) w.addEventListener("statechange", () => { if (w.state === "installed" && navigator.serviceWorker.controller) ready(w); });
+        if (w) w.addEventListener("statechange", () => { if (w.state === "installed") nudge(w); });
       });
-      let reloaded = false;
-      navigator.serviceWorker.addEventListener("controllerchange", () => { if (reloaded || !App.updateReady) return; reloaded = true; location.reload(); });
+      // Coming back to the app: load a version that was held back, and look for a newer one (hourly at most).
+      let looked = Date.now();
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState !== "visible") return;
+        if (App.updateReady && free()) return swap();
+        if (Date.now() - looked > 3600000) { looked = Date.now(); reg.update().catch(() => {}); }
+      });
     } catch (e) {}
   }
 })();
