@@ -167,8 +167,9 @@ button.chip { min-height: 36px; }
 
 /* charts */
 .chart { width: 100%; height: auto; display: block; }
-.bars { display: flex; flex-direction: column; gap: 6px; }
-.barrow { display: grid; grid-template-columns: 88px minmax(0, 1fr) 74px; align-items: center; gap: 8px; font-size: 14px; }
+.bars { display: flex; flex-direction: column; gap: 0; }
+.barrow { display: grid; grid-template-columns: 88px minmax(0, 1fr) 74px; align-items: center; gap: 8px; font-size: 14px; width: 100%; min-height: 34px; padding: 0; border: 0; background: none; color: inherit; font-family: inherit; text-align: left; }
+.muscletext { margin: 0; }
 .track { height: 16px; border: 2px solid var(--ink); border-radius: 5px; background: #fff; overflow: hidden; position: relative; }
 .track i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--yellow); }
 .track b { position: absolute; top: -2px; bottom: -2px; width: 3px; background: var(--ink); }

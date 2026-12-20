@@ -129,7 +129,8 @@
         detail = cap(when(any.session.date, date)) + " you did " + any.sets.map((s) => s.r).join(", ") + " reps at " + wText(w, body) + " in another session. Stop " + rt + " short.";
       } else {
         title = ph === "reentry" ? "Find your weight" : "First time here";
-        detail = "Pick a weight that leaves about " + (slot.rir ? slot.rir[1] : 2) + " reps in reserve at " + lo + " to " + hi + " reps." + (body ? " Body weight is fine to start." : "");
+        const left = slot.rir ? slot.rir[1] : 2;
+        detail = "Pick a weight that leaves about " + left + (left === 1 ? " rep" : " reps") + " in reserve at " + lo + " to " + hi + " reps." + (body ? " Body weight is fine to start." : "");
       }
       return { targets, title, detail, kind, flag, last: any, rirTxt: rt };
     }
@@ -236,8 +237,8 @@
       for (const it of s.items || []) {
         const ex = P().exercises[it.ex], n = doneSets(it).length;
         if (!ex || !n || it.kind === "prep") continue;
-        (ex.main || []).forEach((m) => (t[m] += n));
-        (ex.help || []).forEach((m) => (t[m] += n * 0.5));
+        (ex.main || []).forEach((m) => { if (m in t) t[m] += n; });
+        (ex.help || []).forEach((m) => { if (m in t) t[m] += n * 0.5; });
       }
     }
     return t;
@@ -252,8 +253,8 @@
       for (const sl of build(k, d, o).slots) {
         if (sl.kind === "prep") continue;
         const ex = P().exercises[sl.ex];
-        (ex.main || []).forEach((m) => (t[m] += sl.sets));
-        (ex.help || []).forEach((m) => (t[m] += sl.sets * 0.5));
+        (ex.main || []).forEach((m) => { if (m in t) t[m] += sl.sets; });
+        (ex.help || []).forEach((m) => { if (m in t) t[m] += sl.sets * 0.5; });
       }
     }
     return t;

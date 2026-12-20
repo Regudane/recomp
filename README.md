@@ -21,6 +21,10 @@ open its address in Safari on the iPhone, then Share, Add to Home Screen.
 - **The plan** is `Apps/Recomp/data/plan.json` in OneDrive. The app fetches it at sign-in and keeps it on the
   phone. `js/plan.js` only loads it; it holds no plan of its own. A slot in a session can carry a dated change
   (`then: { from, ex, ... }`), which is how an exercise comes back into the plan on a set day.
+- **A muscle guide.** The Progress tab counts hard sets per muscle for the week (1 for an exercise's main
+  muscle, a half for a helper). Tapping a muscle shows what it does, what trains it in the plan, and this
+  week's exercises for it. The words come from the plan file (`muscleInfo`), the list from the plan's sessions.
+  A muscle the plan's `muscles` list doesn't name is left out of the count.
 - **Rest alerts on the lock screen.** An iPhone only lets a web app reach the lock screen through a push
   notification, and a push has to be handed to Apple at the moment it is due. So when a rest starts, the phone
   builds the notification itself (`js/push.js`: encrypted for that phone, signed with the app's key) and gives

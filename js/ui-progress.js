@@ -1,5 +1,6 @@
 /*
-  The Progress tab: this week against the plan, every past session, and how each lift is moving.
+  The Progress tab: this week against the plan (tap a muscle for what it does and what trains it), every past
+  session, and how each lift is moving.
 */
 (function () {
   "use strict";
@@ -21,8 +22,8 @@
     let h = '<section class="placard"><div class="strip line"><h2 class="h2">This week</h2><span class="chip">' + sessions.length + (sessions.length === 1 ? " session" : " sessions") + "</span></div><div class=\"pad\">" +
       '<div class="rowx" style="gap:4px">' + days + '</div><span class="tiny">Solid boxes are gym days in the plan.</span>' +
       '<span class="lab" style="margin-top:4px">Hard sets per muscle, done against the plan</span><div class="bars">' +
-      P().muscles.map((m) => '<div class="barrow"><span>' + m + '</span><span class="track"><i style="width:' + ((done[m] / top) * 100).toFixed(1) + '%"></i><b style="left:calc(' + ((plan[m] / top) * 100).toFixed(1) + '% - 3px)"></b></span><span class="num" style="text-align:right;font-size:16px">' + U.num(done[m], 1) + " of " + U.num(plan[m], 1) + "</span></div>").join("") +
-      '</div><span class="tiny">A set counts 1 for the main muscle and a half for a helper. The black line is the plan for this week.</span></div></section>';
+      P().muscles.map((m) => '<button type="button" class="barrow" data-act="muscle" data-m="' + esc(m) + '"><span>' + esc(m) + '</span><span class="track"><i style="width:' + ((done[m] / top) * 100).toFixed(1) + '%"></i><b style="left:calc(' + ((plan[m] / top) * 100).toFixed(1) + '% - 3px)"></b></span><span class="num" style="text-align:right;font-size:16px">' + U.num(done[m], 1) + " of " + U.num(plan[m], 1) + "</span></button>").join("") +
+      '</div><span class="tiny">Tap a muscle to see what it does and what trains it. A set counts 1 for the main muscle and a half for a helper. The black line is the plan for this week.</span></div></section>';
     return h;
   }
   function historyCard() {
@@ -58,6 +59,34 @@
     App.sheet(h);
   }
   App.on("openSession", (el) => openSession(el.dataset.id));
+
+  /* One muscle: what it does, what trains it in the plan (plan.muscleInfo), and this week's exercises for it. */
+  function openMuscle(m) {
+    if (P().muscles.indexOf(m) < 0) return;
+    const s = st(), d = U.today(), mon = U.monday(d), o = { extraSets: s.settings.extraSets };
+    const info = (P().muscleInfo || {})[m] || {};
+    const done = E.muscleSets(s, mon)[m] || 0, plan = E.plannedMuscleSets(d, o)[m] || 0;
+    const rows = [];
+    for (let i = 0; i < 7; i++) {
+      const day = U.addDays(mon, i), key = E.sessionKeyFor(day);
+      if (!key) continue;
+      E.build(key, day, o).slots.forEach((sl) => {
+        const ex = P().exercises[sl.ex];
+        if (!ex || sl.kind === "prep") return;
+        const main = (ex.main || []).indexOf(m) >= 0;
+        if (!main && (ex.help || []).indexOf(m) < 0) return;
+        rows.push({ day: U.DAYS[U.dow(day)].slice(0, 3), name: ex.name, sets: sl.sets, main });
+      });
+    }
+    let h = '<div class="between"><h2 class="h2">' + esc(m) + '</h2><button type="button" class="btn" data-act="closeSheet">Close</button></div>';
+    if (info.does) h += '<span class="lab">What it does</span><p class="muscletext">' + esc(info.does) + "</p>";
+    if (info.plan) h += '<span class="lab">What trains it in your plan</span><p class="muscletext">' + esc(info.plan) + "</p>";
+    h += '<span class="lab">This week: ' + U.num(done, 1) + " of " + U.num(plan, 1) + " hard sets done</span>";
+    h += rows.length ? '<div class="placard">' + rows.map((r) => '<div class="item"><span class="stack" style="gap:0;min-width:0"><span style="font-weight:600">' + esc(r.name) + '</span><span class="tiny">' + r.day + (r.main ? "" : ", as a helper: each set counts a half") + '</span></span><span class="v">' + r.sets + (r.sets === 1 ? " set" : " sets") + "</span></div>").join("") + "</div>"
+      : '<p class="small">Nothing in this week\'s plan trains it.</p>';
+    App.sheet(h);
+  }
+  App.on("muscle", (el) => openMuscle(el.dataset.m));
   App.on("fixSession", (el) => { if (window.RCTrain.reopen(el.dataset.id)) App.toast("Session open again. Tap a set to change it, then Finish.", 4200); });
   App.on("sessionDelete", (el) => {
     App.sheet('<h2 class="h2">Delete this session?</h2><p>Its sets leave your history and your targets go back to the session before it.</p>' +
@@ -77,5 +106,5 @@
     App.sheet(h);
   });
 
-  window.RCProgress = { openSession };
+  window.RCProgress = { openSession, openMuscle };
 })();
