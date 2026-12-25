@@ -10,6 +10,18 @@
 
   /* ---------- helpers ---------- */
   function active() { const s = st().sessions[st().ui.active]; return s && !s.del && !s.end ? s : null; }
+  /*
+    A session left open from an earlier day, with nothing logged in it for 3 hours: Today asks what to do with it.
+    One that simply runs past midnight is left alone. Also an unfinished session that came back with a restored log.
+  */
+  const QUIET = 3 * 3600000;
+  function lastLogged(sess) { return sess.items.reduce((a, it) => it.sets.reduce((b, x) => (x && x.t > b ? x.t : b), a), 0); }
+  function leftOpen() {
+    const a = active();
+    if (!a) return S.strayOpen();
+    const kept = st().ui.carry && st().ui.carry.id === a.id ? st().ui.carry.at : 0;
+    return a.date < U.today() && Date.now() - Math.max(lastLogged(a), a.start || 0, kept) >= QUIET ? a : null;
+  }
   function planFor(sess) { return E.build(sess.key, sess.date, { easy: sess.easy, extraSets: st().settings.extraSets }); }
   function slotOf(plan, item) {
     return plan.slots.find((x) => x.i === item.slot) || plan.extras.find((x) => x.i === item.slot) ||
@@ -31,12 +43,42 @@
     const all = (ex.main || []).concat(ex.help || []).map((m) => m.toLowerCase());
     return all.length ? "Works " + U.list(all) : "Shoulder warm-up";
   }
+  const allDoneOn = (it) => it.skip || doneCount(it) >= it.planned;
+  /*
+    The next exercise with sets left, or -1. It looks further down the list first, then back at the top for anything
+    he passed over (a warm-up he passed over is left alone).
+  */
+  function nextOpen(sess, at) {
+    const after = sess.items.findIndex((it, i) => i > at && !allDoneOn(it));
+    return after >= 0 ? after : sess.items.findIndex((it, i) => i < at && it.kind !== "prep" && !allDoneOn(it));
+  }
+  /* Where the Next button goes: the next one down the list with sets left, or once this one is finished, anywhere with sets left.
+     In a past session reopened to fix a set (endWas is its old finishing time), Next steps through every exercise. */
+  function nextFrom(sess, at) {
+    if (sess.endWas) return at + 1 < sess.items.length ? at + 1 : -1;
+    const n = nextOpen(sess, at);
+    return n > at || (n >= 0 && allDoneOn(sess.items[at])) ? n : at + 1 < sess.items.length ? at + 1 : -1;
+  }
+  /* What the rest is for, worked out from the exercise on screen, so it stays right after a skip, a swap or a jump. */
+  function restFor(sess, at) {
+    let it = sess.items[at], n = doneCount(it) + 1;
+    if (allDoneOn(it)) { const j = nextOpen(sess, at); if (j < 0) return { label: "Rest, then you're done", note: "Last set done" }; it = sess.items[j]; n = doneCount(it) + 1; }
+    const name = P().exercises[it.ex].name;
+    return n > 1 ? { label: "Rest, then set " + n, note: name + ": set " + n + " of " + it.planned } : { label: "Rest, then " + name.toLowerCase(), note: "Next: " + name };
+  }
   function setsLine(n, slot, ex) { return n + (n === 1 ? " set of " : " sets of ") + repsLabel(slot) + (ex && ex.side ? " each side" : ""); }
   const EQUIP = { dumbbell: "Dumbbells", machine: "Machine", cable: "Cable", body: "Body weight", band: "Band", barbell: "Barbell" };
+  /* The tag on a lift the plan leaves out for now (plan.hold: which lifts, until when if there is a date, and the words). */
+  function heldTag(id) {
+    const h = P().hold;
+    return h && h.tag && (h.lifts || []).indexOf(id) >= 0 && (!h.until || U.today() < h.until) ? '<span class="held">' + esc(h.tag) + "</span>" : "";
+  }
   /* The plan's pick for a slot plus its swaps, in order, without repeats. */
   function swapOptions(base, item) { return [item.planEx].concat(base.alts || []).filter((v, i, a) => P().exercises[v] && a.indexOf(v) === i); }
   /* The tip that goes with the exercise on screen: the plan's note for its own pick, the exercise's own note for a swap. */
   function tipFor(slot, item, ex) { return item.ex === slot.ex ? slot.note || ex.note || "" : ex.note || ""; }
+  /* The plan's stop rule for his shoulder (coach-lead's words), shown wherever push-ups come up. */
+  const STOP = { "push-up": "Stop if your shoulder feels loose, slips or clunks. Leave push-ups out today." };
   /* Which gym sessions have been done since Monday. */
   function doneThisWeek(s, d) {
     const mon = U.monday(d), out = {};
@@ -117,11 +159,40 @@
       return '<div class="item"><span>' + esc(ex.name) + (sl.kind === "prep" ? " (warm-up)" : "") + '</span><span class="v">' + sl.sets + " &times; " + (sl.reps === "max" ? "max" : sl.reps[0] === sl.reps[1] ? sl.reps[0] : sl.reps[0] + " to " + sl.reps[1]) + "</span></div>";
     }).join("");
   }
+  /* The plan's own line on how to warm up for this session. */
+  const warmLine = (plan) => (plan.warmup ? '<span class="small">' + esc(plan.warmup) + "</span>" : "");
   function summary(sess) {
     const sets = sess.items.reduce((a, it) => a + (it.kind === "prep" ? 0 : doneCount(it)), 0);
     return sets + (sets === 1 ? " set" : " sets") + (sess.end && sess.start ? ", " + U.mins(sess.end - sess.start) + " min" : "");
   }
+  const clock = (ms) => { const d = new Date(ms), h = d.getHours(); return (h % 12 || 12) + ":" + U.pad(d.getMinutes()) + (h < 12 ? " am" : " pm"); };
+  function openCard(z, d) {
+    const n = z.items.reduce((a, it) => a + doneCount(it), 0), t = lastLogged(z), today = z.date === d, day = U.nice(z.date);
+    const far = U.daysBetween(z.date, d) > 6, name = far ? day.replace(/^\S+ /, "") : U.dayName(z.date);
+    const title = today ? "Today's session is still open" : far ? "Your " + name + " session is still open" : name + "'s session is still open";
+    const line = !n ? "Nothing was logged in it." : n === 1 ? "1 set logged, at " + clock(t) + "." : n + " sets logged. The last was at " + clock(t) + ".";
+    const btn = (act, text, go) => '<button type="button" class="btn big' + (go ? " go" : "") + '" data-act="' + act + '" data-id="' + esc(z.id) + '">' + esc(text) + "</button>";
+    const shut = btn("openClose", !n ? "Close it" : today ? "Finish it" : "Finish " + (far ? "it" : name + "'s session"), !today || !n) + (n ? '<span class="small">It ends at your last set, so the length is right.</span>' : "");
+    const carry = btn("openCarry", "Carry on with it", today) + (today ? "" : '<span class="small">New sets count for ' + esc(day) + ".</span>");
+    return '<section class="placard" id="left-open"><div class="strip"><h2 class="h2">' + esc(title) + '</h2></div><div class="pad"><span>' + esc(line) + "</span>" + (!n ? shut : today ? carry + shut : shut + carry) + "</div></section>";
+  }
+  App.on("openClose", (el) => {
+    Sound.cancel(); Alert.cancel(); Wake.off();
+    const told = sendTold(el.dataset.id), z = S.closeSession(el.dataset.id);
+    S.change((x) => { x.ui.timer = null; x.ui.edit = null; x.ui.carry = null; }, { local: true, quiet: true });
+    App.render();
+    if (z) App.toast((z.date === U.today() ? "Today" : U.daysBetween(z.date, U.today()) > 6 ? U.nice(z.date).replace(/^\S+ /, "") : U.dayName(z.date)) + "'s session is saved" + (z.start && z.end ? ": " + U.mins(z.end - z.start) + " min." : ".") + (told ? " " + told : ""), 4000);
+    else if (told) App.toast(told, 4000);
+    if (window.RCSync) window.RCSync.soon(800);
+  });
+  App.on("openCarry", (el) => {
+    const id = el.dataset.id;
+    if (st().ui.active !== id && !S.resumeSession(id)) return;
+    S.change((x) => { x.ui.carry = { id, at: Date.now() }; }, { local: true, quiet: true });
+    Wake.on(); window.scrollTo(0, 0); App.render();
+  });
   function home() {
+    const open = leftOpen();
     const s = st(), d = U.today(), ph = E.phaseOn(d), key = E.sessionKeyFor(d), cd = E.goalCountdown(d);
     const doneToday = E.sessionsSorted(s).filter((x) => x.date === d && x.end);
     let h = '<div class="head"><div><span class="kicker">' + esc(U.nice(d)) + '</span><h1 class="title">Today</h1></div>' +
@@ -132,11 +203,12 @@
       h += '<section class="placard"><div class="strip"><h2 class="h2">Done today</h2></div>' +
         doneToday.map((x) => '<button type="button" class="item" data-act="openSession" data-id="' + x.id + '"><span>' + esc(P().sessions[x.key].name) + '</span><span class="v">' + esc(summary(x)) + "</span></button>").join("") + "</section>";
     }
-    if (key && doneKeys.indexOf(key) < 0) {
+    if (open) h += openCard(open, d);
+    else if (key && doneKeys.indexOf(key) < 0) {
       const plan = E.build(key, d, { extraSets: s.settings.extraSets });
       h += '<section class="placard"><div class="strip"><h2 class="h2">' + esc(plan.name) + '</h2><span class="sub">' + esc(key === "topup" ? "Optional, about 6 minutes" : plan.where) + "</span></div>" +
         slotList(plan) + '<div class="pad rule"><button type="button" class="btn big go" data-act="start" data-key="' + key + '">Start session</button>' +
-        (key === "topup" ? "" : '<button type="button" class="btn quiet" data-act="startEasy" data-key="' + key + '">Joints aching or reps dropping? Start an easy session</button>') + "</div></section>";
+        (key === "topup" ? "" : '<button type="button" class="btn quiet" data-act="startEasy" data-key="' + key + '">Joints aching or reps dropping? Start an easy session</button>') + warmLine(plan) + "</div></section>";
     } else if (!key) {
       const nx = E.nextGym(U.addDays(d, 1));
       h += '<section class="placard"><div class="strip"><h2 class="h2">' + esc((P().week[U.dow(d)] || {}).label || "Rest day") + "</h2></div>" +
@@ -154,6 +226,7 @@
   /* ---------- starting, finishing ---------- */
   function start(key, easy) {
     const s = st(), d = U.today();
+    if (leftOpen()) { App.closeSheet(); App.toast("Answer the open session on Today first."); return; }
     if (active()) { App.toast("Finish the session you have open first."); return; }
     const plan = E.build(key, d, { easy, extraSets: s.settings.extraSets });
     const swaps = s.settings.swap || {};
@@ -189,31 +262,33 @@
     if (!sess) return;
     const any = sess.items.some((it) => doneCount(it) > 0);
     Sound.cancel(); Wake.off();
+    const told = sendTold(sess.id);
     if (!any) {
       S.change((x) => { delete x.sessions[sess.id]; x.ui.active = null; x.ui.timer = null; x.ui.edit = null; }, { quiet: true });
-      App.closeSheet(); App.render(); App.toast("Nothing was logged, so nothing was saved.");
+      App.closeSheet(); App.render(); App.toast(told ? "Nothing was logged. " + told : "Nothing was logged, so nothing was saved.", told ? 4000 : 0);
       return;
     }
     const best = bests(sess);
     Alert.cancel();
-    S.change((x) => { const z = x.sessions[sess.id]; z.end = z.endWas || Date.now(); delete z.endWas; z.u = S.now(); x.ui.active = null; x.ui.timer = null; x.ui.edit = null; }, { quiet: true });
+    S.change((x) => { const z = x.sessions[sess.id]; const t = lastLogged(z); z.end = z.endWas || (Date.now() - t >= QUIET ? t : Date.now()); delete z.endWas; z.u = S.now(); x.ui.active = null; x.ui.timer = null; x.ui.edit = null; }, { quiet: true });
     const done = st().sessions[sess.id];
     App.render();
     App.sheet('<h2 class="h2">Session saved</h2><div class="placard"><div class="item"><span>' + esc(P().sessions[done.key].name) + '</span><span class="v">' + esc(summary(done)) + "</span></div>" +
       (best.length ? best.map((b) => '<div class="item"><span>New best</span><span class="small">' + esc(b) + "</span></div>").join("") : "") + "</div>" +
       '<button type="button" class="btn big solid" data-act="closeSheet">Done</button>');
+    if (told) App.toast(told, 4000);
     if (window.RCSync) window.RCSync.soon(800);
   }
 
   /* ---------- the session screen ---------- */
-  function picsHtml(exId) {
+  function picsHtml(exId, low) {
     const ex = P().exercises[exId], clip = st().clips[exId], hide = (st().ui.hideClip || {})[exId];
     if (clip && !clip.del && clip.path && !hide) {
       return '<div class="pics one"><figure><video data-file="' + esc(clip.path) + '" data-clip="' + esc(exId) + '" muted loop playsinline preload="auto"></video><figcaption><span class="tag">Your clip</span></figcaption></figure></div>';
     }
     if (!ex.pic) return '<div class="nopic">No picture for this one. Film your own and it shows here.</div>';
     if (ex.one) return '<div class="pics one"><figure><img src="media/' + ex.pic + "-" + ex.one + '.webp" alt="' + esc(ex.name) + '"></figure></div>';
-    return '<div class="pics"><figure><img src="media/' + ex.pic + '-start.webp" alt="' + esc(ex.name) + ', start position"><figcaption><span class="tag">Start</span></figcaption></figure>' +
+    return '<div class="pics' + (low ? " low" : "") + '"><figure><img src="media/' + ex.pic + '-start.webp" alt="' + esc(ex.name) + ', start position"><figcaption><span class="tag">Start</span></figcaption></figure>' +
       '<figure><img src="media/' + ex.pic + '-peak.webp" alt="' + esc(ex.name) + ', halfway through the rep"><figcaption><span class="tag">Halfway</span></figcaption></figure></div>';
   }
   function draft(sess, at, i, item, c, slot) {
@@ -255,7 +330,6 @@
     const firstOpen = nextI >= 0 ? nextI : nDone < item.planned ? item.sets.length : -1;
     const resting = !!(s.ui.timer && s.ui.timer.end > Date.now());
     const openI = editing != null ? editing : item.skip || resting ? -1 : firstOpen;
-    const last = at === sess.items.length - 1;
 
     let h = '<div class="head"><div><span class="kicker">' + esc(U.dayName(sess.date)) + (sess.easy ? ", easy session" : "") + '</span><h1 class="title">' + esc(plan.name) + "</h1></div>" +
       '<button type="button" class="chip" data-act="overview">Exercise ' + (at + 1) + " of " + sess.items.length + "</button></div>";
@@ -263,10 +337,10 @@
     const clip = s.clips[item.ex] && !s.clips[item.ex].del;
     const canSwap = !nDone && swapOptions(slotOf(plan, item), item).length > 1;
     const tip = tipFor(slot, item, ex);
-    h += '<section class="placard"><div class="strip"><h2 class="h2">' + esc(ex.name) + (item.kind === "prep" ? ", warm-up" : "") + '</h2><span class="sub">' + esc(works(ex)) + "</span></div>" + picsHtml(item.ex) +
+    h += '<section class="placard"><div class="strip"><h2 class="h2">' + esc(ex.name) + (item.kind === "prep" ? ", warm-up" : "") + '</h2><span class="sub">' + esc(works(ex)) + "</span></div>" + picsHtml(item.ex, STOP[item.ex]) +
       (ex.picNote ? '<div class="pad small rule">' + esc(ex.picNote) + "</div>" : "") +
       '<div class="foot"><div><span style="font-size:15px;font-weight:600">' + esc(setsLine(item.planned, slot, ex)) + '</span><span class="small">' +
-      (slot.rir ? "Stop " + esc(E.rirText(slot.rir)) + (slot.rir[1] === 1 && slot.rir[0] === 1 ? " rep" : " reps") + " short of failure" : "Light weight") + "</span></div></div>" +
+      (slot.rir ? "Stop " + esc(E.rirText(slot.rir)) + (slot.rir[1] === 1 && slot.rir[0] === 1 ? " rep" : " reps") + " short of failure" : "Light weight") + "</span>" + (STOP[item.ex] ? '<strong class="stop">' + esc(STOP[item.ex]) + "</strong>" : "") + "</div></div>" +
       '<div class="acts">' + (canSwap ? '<button type="button" class="btn" data-act="swapList">' + App.icon("swap") + "<span>Busy? Swap</span></button>" : "") +
       '<button type="button" class="btn" data-act="' + (clip ? "clipMenu" : "film") + '" data-ex="' + esc(item.ex) + '">' + App.icon("camera") + "<span>" + (clip ? "My clip" : "Film my own") + "</span></button></div>" +
       (tip ? '<div class="pad small rule">' + esc(tip) + "</div>" : "") + noteHtml(s, sess, item) + "</section>";
@@ -298,18 +372,18 @@
       h += "</section>";
     }
 
-    const allDone = item.skip || nDone >= item.planned;
+    const allDone = allDoneOn(item), to = nextFrom(sess, at), end = to < 0 || (!sess.endWas && allDone && nextOpen(sess, at) < 0);
     h += '<div class="between"><button type="button" class="btn" data-act="prevEx"' + (at === 0 ? " disabled" : "") + ">" + App.icon("back") + "<span>Back</span></button>" +
-      '<button type="button" class="btn" data-act="more">More</button>' +
-      (last ? '<button type="button" class="btn ' + (allDone ? "go" : "solid") + '" data-act="finish">Finish</button>'
+      '<button type="button" class="btn" data-act="tell">Tell Claude</button><button type="button" class="btn" data-act="more">More</button>' +
+      (end ? '<button type="button" class="btn ' + (allDone ? "go" : "solid") + '" data-act="finish">Finish</button>'
         : '<button type="button" class="btn' + (allDone ? " go" : "") + '" data-act="nextEx"><span>Next</span>' + App.icon("next") + "</button>") + "</div>";
-    if (!last) {
-      const nx = sess.items[at + 1];
+    if (!end) {
+      const nx = sess.items[to];
       h += '<span class="tiny">Next: ' + esc(P().exercises[nx.ex].name) + ", " + esc(setsLine(nx.planned, slotOf(plan, nx), P().exercises[nx.ex])) + "</span>";
     }
     return h;
   }
-  App.view("train", () => { const a = active(); return a ? sessionView(a) : home(); });
+  App.view("train", () => { const a = active(); return a && !leftOpen() ? sessionView(a) : home(); });
 
   /* ---------- actions ---------- */
   const cur = () => { const sess = active(); if (!sess) return null; const at = U.clamp(st().ui.at || 0, 0, sess.items.length - 1); const plan = planFor(sess); const item = sess.items[at]; return { sess, at, plan, item, slot: sized(slotOf(plan, item), item), ex: P().exercises[item.ex] }; };
@@ -344,13 +418,13 @@
   App.on("startEasyGo", (el) => start(el.dataset.key, true));
   App.on("startOther", (el) => {
     const key = el.dataset.key, plan = E.build(key, U.today(), { extraSets: st().settings.extraSets });
-    App.sheet('<h2 class="h2">' + esc(plan.name) + '</h2><div class="placard">' + slotList(plan) + "</div>" +
+    App.sheet('<h2 class="h2">' + esc(plan.name) + '</h2><div class="placard">' + slotList(plan) + "</div>" + warmLine(plan) +
       '<button type="button" class="btn big go" data-act="start" data-key="' + key + '">Start it today</button>' +
       (key === "topup" ? "" : '<button type="button" class="btn" data-act="startEasyGo" data-key="' + key + '">Start it as an easy session</button>') +
       '<button type="button" class="btn quiet" data-act="closeSheet">Cancel</button>');
   });
   App.on("prevEx", () => goTo((st().ui.at || 0) - 1));
-  App.on("nextEx", () => goTo((st().ui.at || 0) + 1));
+  App.on("nextEx", () => { const sess = active(), at = st().ui.at || 0, to = sess ? nextFrom(sess, at) : -1; goTo(to >= 0 ? to : at); });
   App.on("jump", (el) => goTo(Number(el.dataset.i)));
   App.on("finish", () => {
     const sess = active(); if (!sess) return;
@@ -368,7 +442,7 @@
       (it.skip ? "Skipped" : doneCount(it) + " of " + it.planned) + "</span></button>").join("") + "</div>" +
       (plan.extras.length ? '<button type="button" class="btn" data-act="addExtras">Add the optional extras</button>' : "") +
       '<button type="button" class="btn" data-act="addExList">Add another exercise</button>' +
-      '<div class="field"><label for="sessnote">Note for this session</label><textarea id="sessnote" data-focus="no" data-chg="setSessNote" placeholder="Cut short, felt strong, gym was packed">' + esc(sess.note || "") + "</textarea></div>" +
+      '<div class="field"><label for="sessnote">Note for this session</label>' + App.noteBox('id="sessnote" data-focus="no" data-chg="setSessNote" placeholder="Cut short, felt strong, gym was packed"', sess.note) + "</div>" +
       '<button type="button" class="btn solid" data-act="finish">Finish session</button><button type="button" class="btn quiet" data-act="discard">Throw this session away</button>');
   });
   App.on("addExtras", () => {
@@ -386,7 +460,7 @@
     if (rest.length) groups.push([groups.length ? "Other" : "All exercises", rest]);
     App.sheet('<div class="between"><h2 class="h2">Add an exercise</h2><button type="button" class="btn" data-act="closeSheet">Close</button></div><p class="small">For anything you did that isn\'t in today\'s session. It joins the end of the list with 2 sets of 8 to 12.</p>' +
       groups.map((g) => '<span class="lab">' + esc(g[0]) + '</span><div class="placard">' +
-        g[1].map((id) => '<button type="button" class="item" data-act="addEx" data-ex="' + id + '"><span>' + esc(P().exercises[id].name) + '</span><span class="tiny">' + esc(EQUIP[P().exercises[id].equip] || "") + "</span></button>").join("") + "</div>").join(""));
+        g[1].map((id) => '<button type="button" class="item" data-act="addEx" data-ex="' + id + '"><span class="grow2"><span>' + esc(P().exercises[id].name) + "</span>" + heldTag(id) + '</span><span class="tiny">' + esc(EQUIP[P().exercises[id].equip] || "") + "</span></button>").join("") + "</div>").join(""));
   });
   App.on("addEx", (el) => {
     const sess = active(); if (!sess) return;
@@ -405,10 +479,15 @@
     App.closeSheet(); App.render();
   });
 
-  App.on("editSet", (el) => {
+  App.on("editSet", (el, ev) => {
     const c = cur(); if (!c) return;
     const i = Number(el.dataset.i), done = c.item.sets[i] && c.item.sets[i].t;
-    const e = st().ui.edit;
+    const e = st().ui.edit, d = document.querySelector(".editor") ? readDraft() : null;
+    if (d && d.i === i) { // the set whose box is open
+      const was = c.item.sets[i], same = done && was.w === d.w && was.r === d.r && was.rir === d.rir;
+      if (!same && ev && ev.target.closest(".tick")) return logSet(false, false); // the tick box does what Done does
+      if (!same) return; // his numbers stay as they are
+    }
     if (e && e.sid === c.sess.id && e.at === c.at && e.i === i) { S.change((x) => { x.ui.edit = null; }, { local: true, quiet: true }); App.render(); return; }
     if (!done && doneCount(c.item) < i) { App.toast("Do set " + (doneCount(c.item) + 1) + " first."); return; }
     const co = E.coach(st(), c.sess.key, c.slot, c.item.ex, c.sess.id, c.sess.date);
@@ -434,7 +513,28 @@
     document.querySelectorAll(".opt").forEach((b) => b.classList.toggle("on", b === el));
     const d = readDraft(); if (d) keepDraft(d);
   });
-  App.on("doneSet", () => {
+  /*
+    A number that can't be right is asked about before it's saved (limits agreed with coach-lead): a weight over twice
+    his heaviest on this lift and at least 20 kg above it, or under a quarter of it, or more than 50 reps (100 where the
+    plan says as many as you can). Returns what to ask, or null.
+  */
+  function oddOne(d, c, okW) {
+    const id = c.item.ex, past = E.history(st(), id, null, c.sess.id).reduce((a, h) => a.concat(h.sets), []);
+    const all = past.concat(c.item.sets.filter((x, i) => i !== d.i && x && x.t)), top = all.reduce((a, x) => Math.max(a, x.w || 0), 0);
+    const first = isBody(c.ex) ? 40 : c.ex.equip === "dumbbell" ? 60 : 200; // no weight to compare with yet
+    const odd = top > 0 ? (d.w > top * 2 && d.w >= top + 20) || (d.w < top / 4 && c.item.kind !== "prep" && !isBody(c.ex)) : d.w > first;
+    if (odd && !okW) return { what: "w", ask: "Is " + U.num(d.w) + " kg right?", yes: "Yes, save " + U.num(d.w) + " kg", why: top > 0 ? "Your heaviest on this lift is " + U.num(top) + " kg." : all.length ? "You haven't added weight on this lift before." : "It's your first time on this lift." };
+    if (d.r > (c.slot.reps === "max" ? 100 : 50)) return { what: "r", ask: "Are " + d.r + " reps right?", yes: "Yes, save " + d.r + " reps", why: "That's a lot for one set." };
+    return null;
+  }
+  App.on("oddFix", (el) => {
+    App.closeSheet();
+    const b = document.getElementById(el.dataset.what === "r" ? "ed-r" : "ed-w");
+    if (b) { b.focus(); try { b.setSelectionRange(0, b.value.length); } catch (e) {} }
+  });
+  App.on("oddYes", (el) => { App.closeSheet(); logSet(true, el.dataset.what === "r"); });
+  App.on("doneSet", () => logSet(false, false));
+  function logSet(okW, okR) {
     const d = readDraft(); if (!d) return;
     const c = d.ctx;
     if (!d.r || d.r < 1) { App.toast("Enter the reps you got."); const b = document.getElementById("ed-r"); if (b) b.focus(); return; }
@@ -442,29 +542,33 @@
       if (isBody(c.ex) || c.item.kind === "prep") d.w = 0; // warm-ups can be ticked without a weight
       else { App.toast("Enter the weight first."); const b = document.getElementById("ed-w"); if (b) b.focus(); return; }
     }
+    if (d.w < 0) { App.toast("Weight can't be less than zero."); return; }
+    if (!d.w && !isBody(c.ex) && c.item.kind !== "prep") { App.toast("Enter the weight first."); return; }
+    const odd = okR ? null : oddOne(d, c, okW);
+    if (odd) {
+      keepDraft(d);
+      App.sheet('<h2 class="h2">' + esc(odd.ask) + "</h2><p>" + esc(odd.why) + "</p>" +
+        '<button type="button" class="btn big go" data-act="oddFix" data-what="' + odd.what + '">Fix it</button>' +
+        '<button type="button" class="btn big" data-act="oddYes" data-what="' + odd.what + '">' + esc(odd.yes) + "</button>");
+      return;
+    }
     const was = c.item.sets[d.i] && c.item.sets[d.i].t;
     const nowDone = doneCount(c.item) + (was ? 0 : 1);
-    const lastOfAll = c.at === c.sess.items.length - 1 && nowDone >= c.item.planned;
-    const rest = was || lastOfAll ? 0 : c.slot.rest || 0;
-    const moveOn = !was && nowDone >= c.item.planned && c.at < c.sess.items.length - 1;
-    let label = "";
-    if (rest) {
-      if (nowDone < c.item.planned) label = "Rest, then set " + (nowDone + 1);
-      else { const nx = c.sess.items[c.at + 1]; label = "Rest, then " + (nx ? P().exercises[nx.ex].name.toLowerCase() : "you're done"); }
-    }
+    const finished = nowDone >= c.item.planned, to = finished ? nextOpen(c.sess, c.at) : c.at;
+    const rest = was || to < 0 ? 0 : c.slot.rest || 0;
+    const moveOn = !was && finished && to >= 0;
     S.change((x) => {
       const it = x.sessions[c.sess.id].items[c.at];
       it.sets[d.i] = { w: d.w, r: d.r, rir: c.slot.rir ? d.rir : null, t: was || Date.now() };
       x.sessions[c.sess.id].u = S.now();
       x.ui.edit = null;
-      if (rest) x.ui.timer = { end: Date.now() + rest * 1000, total: rest, label, rang: false, note: nowDone < c.item.planned ? c.ex.name + ": set " + (nowDone + 1) + " of " + c.item.planned : c.sess.items[c.at + 1] ? "Next: " + P().exercises[c.sess.items[c.at + 1].ex].name : "Last set done" };
-      if (moveOn) x.ui.at = c.at + 1;
+      if (moveOn) x.ui.at = to;
+      if (rest) x.ui.timer = Object.assign({ end: Date.now() + rest * 1000, total: rest, rang: false }, restFor(x.sessions[c.sess.id], moveOn ? to : c.at));
     }, { quiet: true });
     if (rest) {
       Sound.arm(rest);
-      const nx = c.sess.items[c.at + 1];
       const tm = st().ui.timer; // the alert goes at the same moment the on-screen timer ends
-      Alert.arm(tm ? tm.end : Date.now() + rest * 1000, nowDone < c.item.planned ? c.ex.name + ": set " + (nowDone + 1) + " of " + c.item.planned : nx ? "Next: " + P().exercises[nx.ex].name : "Last set done");
+      Alert.arm(tm.end, tm.note);
     } else if (!was) Alert.cancel();
     // a new best on this exercise, said straight away
     let best = "";
@@ -475,11 +579,11 @@
       const others = mine.filter((x) => !(x.w === d.w && x.r === d.r)).concat(old);
       if (old.length && others.every((x) => now > score(x) + 0.001)) best = "New best: " + wLabel(d.w, c.ex) + " for " + d.r + ". ";
     }
-    if (moveOn) { window.scrollTo(0, 0); App.toast(best + c.ex.name + " done. Next: " + P().exercises[c.sess.items[c.at + 1].ex].name.toLowerCase() + ".", best ? 4200 : 2600); }
+    if (moveOn) { window.scrollTo(0, 0); App.toast(best + c.ex.name + " done. Next: " + P().exercises[c.sess.items[to].ex].name.toLowerCase() + ".", best ? 4200 : 2600); }
     else if (best) App.toast(best.trim(), 3600);
     App.render();
     tick();
-  });
+  }
   App.on("undoSet", () => {
     const d = readDraft(); if (!d) return;
     const c = d.ctx;
@@ -499,9 +603,48 @@
     if (!isBody(c.ex) || true) {
       h += '<div class="field"><label for="inc">Smallest weight jump on this one, kg</label><select id="inc" data-chg="setInc">' + [0.5, 1, 1.25, 2, 2.5, 5, 10].map((v) => "<option" + (v === inc ? " selected" : "") + ">" + v + "</option>").join("") + "</select></div>";
     }
-    h += '<div class="field"><label for="exnote">Note for this exercise today</label><textarea id="exnote" data-focus="no" data-chg="setNote" placeholder="Seat height, pin position, how it felt">' + esc(c.item.note || "") + "</textarea></div>" +
+    h += '<div class="field"><label for="exnote">Note to yourself for next time</label>' + App.noteBox('id="exnote" data-focus="no" data-chg="setNote" placeholder="Seat height, pin position, how it felt"', c.item.note) + '<span class="tiny">Shows on this lift next time. For Claude, use Tell Claude.</span></div>' +
       '<button type="button" class="btn solid" data-act="closeSheet">Close</button>';
     App.sheet(h);
+  });
+  /*
+    A comment for Claude, about this lift or the whole session. It goes in its own list in the log (S.addComment), never
+    in the session's notes, so it doesn't come back on the card. Unsaved words wait in ui.tell for the rest of the session.
+  */
+  const told = (sess) => { const t = st().ui.tell; return t && t.sid === sess.id ? t : { sid: sess.id, text: "", all: false }; };
+  function keepTold(sess, fn) { S.change((x) => { const t = Object.assign({}, told(sess)); fn(t); x.ui.tell = t; }, { local: true, quiet: true }); }
+  const tellAbout = (c, all) => (all ? planFor(c.sess).name + ", " + U.dayName(c.sess.date).slice(0, 3) + " " + U.short(c.sess.date) : c.ex.name);
+  App.on("tell", () => {
+    const c = cur(); if (!c) return;
+    const t = told(c.sess), opt = (all, text) => '<button type="button" class="opt' + (t.all === all ? " on" : "") + '" data-act="tellAbout" data-all="' + (all ? 1 : 0) + '" aria-pressed="' + (t.all === all) + '">' + text + "</button>";
+    App.sheet('<div class="between"><h2 class="h2">Tell Claude</h2><button type="button" class="btn" data-act="closeSheet">Close</button></div>' +
+      '<div class="opts">' + opt(false, "This lift") + opt(true, "Whole session") + '</div><span class="small" id="tell-on">' + esc(tellAbout(c, t.all)) + "</span>" +
+      '<div class="field"><label for="tell">What should change?</label>' + App.noteBox('id="tell" placeholder="Wrong picture, odd tip, doesn\'t suit you"', t.text) + "</div>" +
+      '<button type="button" class="btn big go" data-act="tellSave">Save comment</button>' +
+      '<span class="tiny">Claude can read this when a chat next opens your log. It won\'t come back on the card.</span>');
+  });
+  document.addEventListener("input", (e) => { const c = e.target.id === "tell" && cur(); if (c) keepTold(c.sess, (t) => { t.text = e.target.value; t.ex = c.item.ex; }); });
+  /* The session is ending: words he typed and never saved go to Claude, for the lift he wrote them on. Returns what to tell him, or "". */
+  function sendTold(id) {
+    const t = st().ui.tell;
+    if (!t || t.sid !== id) return "";
+    const kept = S.addComment({ text: t.text, session: id, ex: t.all ? null : t.ex || null });
+    S.change((x) => { x.ui.tell = null; }, { local: true, quiet: true });
+    return kept ? "Your unsaved comment was saved for Claude." : "";
+  }
+  App.on("tellAbout", (el) => {
+    const c = cur(), all = el.dataset.all === "1"; if (!c) return;
+    keepTold(c.sess, (t) => { t.all = all; });
+    el.parentNode.querySelectorAll(".opt").forEach((b) => { b.classList.toggle("on", b === el); b.setAttribute("aria-pressed", b === el); });
+    document.getElementById("tell-on").textContent = tellAbout(c, all);
+  });
+  App.on("tellSave", () => {
+    const c = cur(); if (!c) return;
+    const box = document.getElementById("tell"), t = told(c.sess);
+    if (!S.addComment({ text: box.value, session: c.sess.id, ex: t.all ? null : c.item.ex })) { App.toast("Write something first."); box.focus(); return; }
+    S.change((x) => { x.ui.tell = null; }, { local: true, quiet: true });
+    App.closeSheet();
+    App.toast(window.RCAuth && window.RCAuth.signedIn() ? "Saved for Claude's next look at your log." : "Saved on this phone. Claude can't see it until you sign in on the Plan tab.", 4000);
   });
   /* Busy? Swap: the plan's pick and its stand-ins, with what each one needs. */
   App.on("swapList", () => {
@@ -515,7 +658,7 @@
         const mark = id === c.item.ex ? "Now" : id === c.item.planEx ? "Plan's pick" : id === kept ? "Your usual" : "";
         return '<button type="button" class="item pick" data-act="swapPick" data-ex="' + id + '">' +
           (x.pic ? '<img class="thumb" src="media/' + x.pic + "-" + (x.one || "start") + '.webp" alt="">' : '<span class="thumb"></span>') +
-          '<span class="grow2"><span style="font-weight:600">' + esc(x.name) + '</span><span class="tiny">' + esc(EQUIP[x.equip] || "") + "</span></span>" +
+          '<span class="grow2"><span style="font-weight:600">' + esc(x.name) + '</span><span class="tiny">' + esc(EQUIP[x.equip] || "") + "</span>" + heldTag(id) + "</span>" +
           (mark ? '<span class="tag">' + mark + "</span>" : "") + "</button>";
       }).join("") + "</div>");
   });
@@ -549,8 +692,8 @@
   App.on("dropSet", () => { const c = cur(); if (!c) return; S.change((x) => { const it = x.sessions[c.sess.id].items[c.at]; it.planned = Math.max(Math.max(1, doneCount(it)), it.planned - 1); x.sessions[c.sess.id].u = S.now(); x.ui.edit = null; }, { quiet: true }); App.closeSheet(); App.render(); });
   App.on("skip", () => { const c = cur(); if (!c) return; S.change((x) => { x.sessions[c.sess.id].items[c.at].skip = true; x.sessions[c.sess.id].u = S.now(); x.ui.edit = null; }, { quiet: true }); App.closeSheet(); App.render(); });
   App.onChange("setInc", (el) => { const c = cur(); if (!c) return; S.change((x) => { x.settings.inc = x.settings.inc || {}; x.settings.inc[c.item.ex] = Number(el.value); x.settings.u = S.now(); }, { quiet: true }); });
-  App.onChange("setSessNote", (el) => { const sess = active(); if (!sess) return; S.change((x) => { x.sessions[sess.id].note = el.value.trim().slice(0, 500); x.sessions[sess.id].u = S.now(); }, { quiet: true }); });
-  App.onChange("setNote", (el) => { const c = cur(); if (!c) return; S.change((x) => { x.sessions[c.sess.id].items[c.at].note = el.value.trim().slice(0, 500); x.sessions[c.sess.id].u = S.now(); }, { quiet: true }); });
+  App.onChange("setSessNote", (el) => { const sess = active(); if (!sess) return; S.change((x) => { x.sessions[sess.id].note = el.value.trim(); x.sessions[sess.id].u = S.now(); }, { quiet: true }); });
+  App.onChange("setNote", (el) => { const c = cur(); if (!c) return; S.change((x) => { x.sessions[c.sess.id].items[c.at].note = el.value.trim(); x.sessions[c.sess.id].u = S.now(); }, { quiet: true }); });
 
   /* ---------- your own clips ---------- */
   let filmFor = null;
@@ -592,23 +735,38 @@
   });
 
   /* ---------- rest timer ---------- */
+  /* The next set's box still has to be opened: a rest ended while a sheet was up, or while the phone was away. */
+  let owed = false, touched = 0;
+  ["pointerdown", "pointerup"].forEach((n) => document.addEventListener(n, () => { touched = Date.now(); }, true));
+  function openNext() {
+    if (App.tab !== "train" || !active() || document.querySelector("#view .editor")) { owed = false; return; }
+    const a = document.activeElement;
+    if (App.sheetOpen() || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) || Date.now() - touched < 400) { owed = true; return; } // not under his finger or his typing
+    owed = false; App.render();
+  }
   function tick() {
+    if (owed) openNext();
+    // the app was left open on an old session: ask about it, once nothing is being typed
+    if (App.tab === "train" && active() && !App.sheetOpen() && leftOpen() && !document.getElementById("left-open") && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || "")) App.render();
     const host = document.getElementById("timer"), view = document.getElementById("view"), t = st().ui.timer;
-    if (!t || !active() || App.tab !== "train") {
+    if (!t || !active() || App.tab !== "train" || leftOpen()) {
       if (!host.hidden) { host.hidden = true; host.innerHTML = ""; view.classList.remove("resting"); }
       if (t && !active()) S.change((x) => { x.ui.timer = null; }, { local: true, quiet: true });
       return;
     }
     const left = (t.end - Date.now()) / 1000;
-    if (left <= -6) { S.change((x) => { x.ui.timer = null; }, { local: true, quiet: true }); return tick(); }
+    if (left <= -6) { S.change((x) => { x.ui.timer = null; }, { local: true, quiet: true }); openNext(); return tick(); }
     // You're looking at the app as the rest ends, so the lock-screen alert isn't needed: call it off.
     if (left <= 3 && left > 0 && !t.off && document.visibilityState === "visible") { S.change((x) => { if (x.ui.timer) x.ui.timer.off = true; }, { local: true, quiet: true }); Alert.cancel(); }
-    const over = left <= 0;
+    const over = left <= 0, sess = active(), now = restFor(sess, U.clamp(st().ui.at || 0, 0, sess.items.length - 1));
+    if (now.label !== t.label || now.note !== t.note) { // he skipped, swapped or moved to another exercise
+      S.change((x) => { if (x.ui.timer) Object.assign(x.ui.timer, now); }, { local: true, quiet: true });
+      if (left > 5 && !t.off) Alert.arm(t.end, now.note);
+    }
     if (over && !t.rang) {
       S.change((x) => { if (x.ui.timer) x.ui.timer.rang = true; }, { local: true, quiet: true });
       try { if (navigator.vibrate) navigator.vibrate([220, 120, 220]); } catch (e) {}
-      const a = document.activeElement;
-      if (!App.sheetOpen() && !(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) App.render(); // rest is over: open the next set
+      openNext();
     }
     if (host.hidden || !host.firstChild) {
       host.innerHTML = '<div class="caution"><div><div class="grow"><span class="lab" id="t-label" style="color:#16181B"></span><div class="rowx" style="align-items:baseline;gap:6px"><span class="big" id="t-big"></span><span class="small" id="t-of" style="font-weight:500;color:#16181B"></span></div><div class="bar"><i id="t-bar"></i></div></div>' +
@@ -616,7 +774,7 @@
       host.hidden = false; view.classList.add("resting");
     }
     host.classList.toggle("done", over);
-    document.getElementById("t-label").textContent = over ? t.label.replace(/^Rest, then /, "Rest over: ") : t.label;
+    document.getElementById("t-label").textContent = over ? now.label.replace(/^Rest, then /, "Rest over: ") : now.label;
     document.getElementById("t-big").textContent = over ? "Go" : U.mmss(left);
     document.getElementById("t-of").textContent = over ? "" : "of " + U.mmss(t.total);
     document.getElementById("t-bar").style.width = U.clamp((1 - left / t.total) * 100, 0, 100) + "%";
@@ -645,8 +803,8 @@
   function reopen(id) {
     const z = st().sessions[id];
     if (!z || z.del) return false;
-    if (active()) { App.toast("Finish the session you have open first."); return false; }
-    S.change((x) => { const y = x.sessions[id]; y.endWas = y.end; y.end = null; y.u = S.now(); x.ui.active = id; x.ui.at = 0; x.ui.edit = null; x.ui.timer = null; }, { quiet: true });
+    if (active() || leftOpen()) { App.toast("Finish the session you have open first."); return false; }
+    S.change((x) => { const y = x.sessions[id]; y.endWas = y.end; y.end = null; y.u = S.now(); x.ui.active = id; x.ui.at = 0; x.ui.edit = null; x.ui.timer = null; x.ui.carry = { id, at: Date.now() }; }, { quiet: true });
     App.closeSheet(); App.go("train");
     return true;
   }

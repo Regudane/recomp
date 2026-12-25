@@ -77,6 +77,8 @@ button.chip { min-height: 36px; }
 .pics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; background: var(--ink); }
 .pics.one { grid-template-columns: minmax(0, 1fr); }
 .pics figure { position: relative; background: var(--sky); height: 150px; }
+.pics.low figure { height: 108px; } /* makes room for the stop rule, so Done stays put */
+.stop { font-size: 14px; line-height: 1.25; }
 .pics img, .pics video { width: 100%; height: 100%; object-fit: contain; display: block; }
 .pics video { object-fit: cover; background: #000; }
 .pics figcaption { position: absolute; left: 8px; top: 8px; }
@@ -118,6 +120,8 @@ button.chip { min-height: 36px; }
 
 /* rest timer, pinned above the tabs */
 .timer { position: fixed; left: 0; right: 0; bottom: calc(var(--tabs) + env(safe-area-inset-bottom, 0px)); z-index: 5; padding: 0 12px 8px; pointer-events: none; }
+/* the rest is over: the bar goes to the top, so it never sits on the Done button */
+.timer.done { bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 8px); padding-bottom: 0; }
 .timer .caution { max-width: 456px; margin: 0 auto; pointer-events: auto; box-shadow: 0 6px 0 rgba(22, 24, 27, 0.18); }
 .timer .caution > div { flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px 8px 12px; }
 .timer #t-label { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -145,6 +149,7 @@ button.chip { min-height: 36px; }
 .item:first-child { border-top: 0; }
 .item.pick { justify-content: flex-start; gap: 12px; padding: 8px 12px; }
 .item .grow2 { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.held { align-self: flex-start; font-size: 13px; font-weight: 600; color: var(--red); }
 .thumb { width: 54px; height: 54px; flex: none; border-radius: 7px; border: 1.5px solid var(--ink); background: var(--sky); object-fit: contain; display: block; }
 .btn .icon { flex: none; }
 .item .v { font-family: var(--cond); font-weight: 700; font-size: 20px; white-space: nowrap; }
@@ -152,6 +157,8 @@ button.chip { min-height: 36px; }
 .field { display: flex; flex-direction: column; gap: 4px; }
 .field label { font-size: 12.5px; font-weight: 600; color: var(--soft); }
 .field input, .field select, .field textarea, .inp { min-height: 46px; border: 2px solid var(--ink); border-radius: 8px; background: #fff; padding: 0 12px; font-size: 17px; width: 100%; }
+.field [data-left]:empty { display: none; }
+.limit { color: var(--red); font-weight: 600; }
 .field textarea { padding: 10px 12px; min-height: 84px; }
 .inp.numi { font-family: var(--cond); font-weight: 700; font-size: 24px; text-align: center; padding: 0 6px; }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -190,6 +197,11 @@ button.chip { min-height: 36px; }
 .sheet .placard { background: #fff; }
 .toast { position: fixed; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top, 0px) + 10px); z-index: 30; width: max-content; background: var(--ink); color: var(--lam);
   border-radius: 8px; padding: 10px 14px; font-weight: 600; font-size: 14.5px; max-width: 88vw; text-align: center; }
+/* a set that wasn't saved: pinned at the top on every tab until a save works, with the screen moved down to clear it */
+.notsaved { position: fixed; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top, 0px) + 8px); z-index: 15; width: calc(100% - 24px); max-width: 456px; background: #fff; color: var(--red); font-weight: 600; display: flex; flex-direction: column; gap: 8px; }
+.nosave #view { padding-top: calc(env(safe-area-inset-top, 0px) + var(--ns, 120px) + 18px); }
+.nosave .timer.done { top: calc(env(safe-area-inset-top, 0px) + var(--ns, 120px) + 14px); }
+.nosave .toast { top: calc(env(safe-area-inset-top, 0px) + var(--ns, 120px) + 14px); }
 .photos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .photos figure { position: relative; aspect-ratio: 3 / 4; background: #C9CED3; border: 2px solid var(--ink); border-radius: 8px; overflow: hidden; }
 .photos img { width: 100%; height: 100%; object-fit: cover; display: block; }

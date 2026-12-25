@@ -6,7 +6,7 @@
   - There is no client secret: PKCE proves the app that asked for the code is the one swapping it for tokens.
   - The code comes back in the address's # part, so it never reaches the web server.
   - Tokens stay on this phone (localStorage). Microsoft gives a single-page app a refresh token that lasts
-    24 hours, so once a day the app quietly asks Microsoft again (prompt=none). If Microsoft wants the password
+    24 hours from the sign-in (renewing does not extend it), so once a day the app quietly asks again (prompt=none). If Microsoft wants the password
     again, the Sign in screen comes back.
 */
 (function () {
@@ -54,7 +54,10 @@
     const user = (read(KEY) || {}).user;
     if (opts.silent) p.set("prompt", "none");
     if (user && user.hint) p.set("login_hint", user.hint);
+    if (opts.ok && !opts.ok()) { write(PEND, null); return false; } // he started something in the meantime
+    if (opts.silent) write(SILENT, Date.now());
     location.assign(authority() + "/oauth2/v2.0/authorize?" + p.toString());
+    return true;
   }
 
   async function tokenCall(body) {
@@ -66,7 +69,12 @@
     } catch (e) { throw { code: "offline", message: "No connection to Microsoft." }; }
     let j = {};
     try { j = await r.json(); } catch (e) {}
-    if (!r.ok) throw { code: j.error || "token_error", message: j.error_description || "Microsoft said " + r.status + "." };
+    if (!r.ok) {
+      // Only a clear answer from Microsoft (400 or 401 with a reason) is a no. Busy, broken or "try later" is not.
+      const no = (r.status === 400 || r.status === 401) && !!j.error && !/^(temporarily_unavailable|server_error)$/.test(j.error);
+      if (!no) throw { code: "busy", message: "Microsoft is busy. The app will try again." };
+      throw { code: j.error, refused: true, message: j.error_description || "Microsoft said " + r.status + "." };
+    }
     return j;
   }
   function keep(j) {
@@ -93,11 +101,12 @@
     if (Date.now() - pend.at > 15 * 60000) return { error: "That sign-in took too long. Try again." };
     if (p.get("error")) {
       const quiet = pend.silent && /login_required|interaction_required|consent_required|account_selection_required/.test(p.get("error"));
-      return quiet ? { needsSignIn: true } : { error: "Microsoft said: " + (p.get("error_description") || p.get("error")).split(/\r?\n/)[0].slice(0, 200) };
+      if (quiet) write(SILENT, { at: Date.now(), no: true });
+      return quiet ? { needsSignIn: true } : pend.silent ? { quiet: true } : { error: "Microsoft said: " + (p.get("error_description") || p.get("error")).split(/\r?\n/)[0].slice(0, 200) };
     }
     await tokenCall({ client_id: C.clientId, grant_type: "authorization_code", code: p.get("code"), redirect_uri: home(), code_verifier: pend.verifier, scope: SCOPES })
-      .then(keep);
-    return { ok: true };
+      .then((j) => { keep(j); write(SILENT, null); }, (e) => { if (!pend.silent) throw e; });
+    return { ok: signedIn(), quiet: !!pend.silent };
   }
 
   let refreshing = null;
@@ -111,7 +120,7 @@
     if (!refreshing) {
       refreshing = tokenCall({ client_id: C.clientId, grant_type: "refresh_token", refresh_token: t.refresh, scope: SCOPES })
         .then(keep, (e) => {
-          if (e.code !== "offline") { write(KEY, { user: t.user }); throw { code: "signin", expired: true }; }
+          if (e.refused) { write(KEY, { user: t.user }); throw { code: "signin", expired: true }; }
           throw e;
         })
         .finally(() => { refreshing = null; });
@@ -121,9 +130,18 @@
   /* Graph said the token is no good: drop it so the next call refreshes. */
   function expire() { const t = read(KEY); if (t) { t.exp = 0; write(KEY, t); } }
 
-  /* When the 24-hour refresh token has run out: ask Microsoft quietly, at most once an hour. */
-  function maySilent() { const at = Number(read(SILENT) || 0); return Date.now() - at > 3600000; }
-  function silent() { write(SILENT, Date.now()); return signIn({ silent: true }); }
+  /* When the 24-hour refresh token has run out: ask Microsoft quietly. At most once an hour, and once a day after
+     Microsoft has said it wants him to sign in himself. */
+  function maySilent() { const s = read(SILENT), at = Number((s && s.at) || s || 0); return Date.now() - at > (s && s.no ? 24 : 1) * 3600000; }
+  /* The whole app leaves for Microsoft's page and comes back, so first make sure that page can be reached: with a
+     weak signal he would be left looking at an error. ok() is asked again at the last moment. */
+  async function silent(ok) {
+    const stop = new AbortController(), t = setTimeout(() => stop.abort(), 5000);
+    try { await fetch(authority() + "/v2.0/.well-known/openid-configuration", { mode: "no-cors", cache: "no-store", signal: stop.signal }); }
+    catch (e) { return false; }
+    finally { clearTimeout(t); }
+    return signIn({ silent: true, ok });
+  }
 
   function signedIn() { const t = read(KEY); return !!(t && (t.access || t.refresh)); }
   function user() { return (read(KEY) || {}).user || null; }

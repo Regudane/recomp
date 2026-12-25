@@ -75,13 +75,15 @@
     return Object.values(state.sessions || {}).filter((s) => s && !s.del).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.start || 0) - (b.start || 0)));
   }
   const doneSets = (item) => (item.sets || []).filter((s) => s && s.t && s.r > 0);
-  /* Past times an exercise was done, newest first. key = only in that session type; skipId = leave this session out. */
+  /* Past times an exercise was done, newest first. key = only in that session type; skipId = leave this session out.
+     Sets logged before the rest was skipped count (item.skip says so): they set the next weight and aim, but a
+     part-done exercise never earns more weight and is never read as reps falling. */
   function history(state, exId, key, skipId) {
     const out = [];
     for (const s of sessionsSorted(state)) {
       if (s.id === skipId || (key && s.key !== key)) continue;
       for (const it of s.items || []) {
-        if (it.ex !== exId || it.skip) continue;
+        if (it.ex !== exId) continue;
         const d = doneSets(it);
         if (d.length) out.push({ session: s, item: it, sets: d });
       }
@@ -102,6 +104,27 @@
   }
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
   const wText = (w, body) => (body && !w ? "body weight" : U.num(w) + " kg");
+  /* What he did, set by set, each weight named once: "7 kg for 7, then 4 kg for 11", "22 kg for 9, 9". */
+  function setsText(sets, body) {
+    const runs = [];
+    sets.forEach((s) => { const r = runs[runs.length - 1]; if (r && r.w === (s.w || 0)) r.reps.push(s.r); else runs.push({ w: s.w || 0, reps: [s.r] }); });
+    return runs.map((r) => wText(r.w, body) + " for " + r.reps.join(", ")).join(", then ");
+  }
+  /* Does today ask for more reps than the day these sets were done? Compares the two rep ranges in the plan. If the
+     exercise wasn't in that session's plan (a swap that has since gone, or one added on the day), looks at his reps. */
+  function asksMore(past, exId, lo) {
+    const s = P().sessions[past.session.key] ? build(past.session.key, past.session.date).slots : [];
+    const was = s.find((x) => x.ex === exId) || s.find((x) => x.alts.indexOf(exId) >= 0);
+    return was && was.reps !== "max" ? lo > was.reps[0] : past.sets.some((x) => x.r < lo);
+  }
+  /* A start for a day the plan itself calls lighter: from his hardest set, counting the reps he had left, the weight
+     that should give the bottom of today's range at today's reserve. Rounded down to a weight he can pick up, and
+     always at least one jump lighter. */
+  function lighterStart(sets, lo, left, inc) {
+    const est = Math.min.apply(null, sets.map((s) => ((s.w || 0) * (1 + (s.r + (s.rir || 0)) / 30)) / (1 + (lo + left) / 30)));
+    const top = Math.min.apply(null, sets.map((s) => s.w || 0)) - inc;
+    return Math.max(0, Math.min(Math.floor(est / inc + 1e-9) * inc, top));
+  }
 
   /*
     What to aim for today on one exercise. Returns { targets: [{ w, lo, hi, aim }], title, detail, kind, flag, last }.
@@ -127,17 +150,29 @@
       return { targets, title: "Warm-up, keep it light", detail: "Elbow tucked at your side. This wakes up the shoulder before you press.", kind: "prep", flag, last: H[0] || any, rirTxt: "" };
     }
     if (!H.length) {
-      const w = any ? any.sets[0].w || 0 : body ? 0 : null;
+      const more = !!any && !isMax && any.sets.some((s) => s.w > 0) && asksMore(any, exId, lo);
+      const left = slot.rir ? slot.rir[1] : 2;
+      let w = any ? any.sets[0].w || 0 : body ? 0 : null;
       for (let i = 0; i < n; i++) targets.push({ w, lo, hi, aim: null });
       if (isMax) {
         title = "As many as you can";
         detail = "Stop " + rt + " short of failure. Today's numbers become the ones to beat.";
+      } else if (more) {
+        // Only a day the plan calls lighter gets a worked-out weight. Anywhere else, use a weight from last time: one that
+        // already made today's reps, or the lighter of two. With neither, say what he did and let him choose.
+        const loads = any.sets.map((s) => s.w || 0), light = Math.min.apply(null, loads), inc = incFor(state, exId);
+        const planned = slot.ex === exId && /lighter than/i.test(slot.note || "");
+        const go = planned ? lighterStart(any.sets, lo, left, inc) : 0;
+        const made = loads.filter((x) => any.sets.every((s) => (s.w || 0) !== x || s.r >= lo));
+        w = go > 0 ? go : made.length ? Math.max.apply(null, made) : light < Math.max.apply(null, loads) && light > 0 ? light : null;
+        targets.forEach((t) => (t.w = w));
+        title = go > 0 ? "Go lighter: about " + wText(w, body) : w ? "Start at " + wText(w, body) : "Pick today's weight";
+        detail = cap(when(any.session.date, date)) + ": " + setsText(any.sets, body) + (go > 0 || made.length ? ". Today asks for more reps, " + lo + " to " + hi + "." : ". Today asks for more reps, " + lo + " to " + hi + ", so you may need less.") + " Stop " + rt + " short.";
       } else if (any) {
         title = "Start at " + wText(w, body);
-        detail = cap(when(any.session.date, date)) + " you did " + any.sets.map((s) => s.r).join(", ") + " reps at " + wText(w, body) + " in another session. Stop " + rt + " short.";
+        detail = cap(when(any.session.date, date)) + ", in another session: " + setsText(any.sets, body) + ". Stop " + rt + " short.";
       } else {
         title = ph === "reentry" ? "Find your weight" : "First time here";
-        const left = slot.rir ? slot.rir[1] : 2;
         detail = "Pick a weight that leaves about " + left + (left === 1 ? " rep" : " reps") + " in reserve at " + lo + " to " + hi + " reps." + (body ? " Body weight is fine to start." : "");
       }
       return { targets, title, detail, kind, flag, last: any, rirTxt: rt };
@@ -154,7 +189,7 @@
     } else {
       const rirOk = sets.every((s) => s.rir == null || s.rir >= slot.rir[0]);
       const sameW = sets.every((s) => (s.w || 0) >= w0);
-      const enough = sets.length >= Math.min(n, last.item.planned || sets.length);
+      const enough = !last.item.skip && sets.length >= Math.min(n, last.item.planned || sets.length);
       const allTop = sets.every((s) => s.r >= hi);
       // The weight changed from set to set last time (finding a weight). The working weight is where it ended up,
       // as long as that set made the rep range. If the last set fell short (too big a jump), it is the heaviest
@@ -202,9 +237,10 @@
             (allTop && !rirOk ? " You reached the top of the range, but closer to failure than planned. Get there with " + rt + " in reserve before adding weight." : "");
         }
       }
-      if (H.length >= 3) {
+      const whole = H.filter((h) => !h.item.skip);
+      if (whole.length >= 3 && whole[0] === last) {
         const tot = (h) => h.sets.reduce((a, s) => a + s.r, 0), w = (h) => h.sets[0].w || 0;
-        if (tot(H[0]) < tot(H[1]) && tot(H[1]) < tot(H[2]) && w(H[0]) <= w(H[1]) && w(H[1]) <= w(H[2])) {
+        if (tot(whole[0]) < tot(whole[1]) && tot(whole[1]) < tot(whole[2]) && w(whole[0]) <= w(whole[1]) && w(whole[1]) <= w(whole[2])) {
           flag = "Your reps have fallen two sessions in a row. If you also feel flat, add about 170 calories a day or take an easy week.";
         }
       }
@@ -215,22 +251,22 @@
   /* ---- progress ---- */
   const e1rm = (w, r) => (w > 0 ? w * (1 + r / 30) : r);
   function series(state, exId) {
-    return history(state, exId).reverse().map((h) => {
+    return history(state, exId).filter((h) => h.item.kind !== "prep").reverse().map((h) => {
       let best = h.sets[0];
       for (const s of h.sets) if (e1rm(s.w || 0, s.r) > e1rm(best.w || 0, best.r)) best = s;
-      return { date: h.session.date, key: h.session.key, w: best.w || 0, r: best.r, e1: e1rm(best.w || 0, best.r), sets: h.sets, total: h.sets.reduce((a, s) => a + s.r, 0) };
+      return { date: h.session.date, key: h.session.key, w: best.w || 0, r: best.r, e1: e1rm(best.w || 0, best.r), sets: h.sets, part: !!h.item.skip, total: h.sets.reduce((a, s) => a + s.r, 0) };
     });
   }
   function exercisesDone(state) {
     const seen = {};
-    for (const s of sessionsSorted(state)) for (const it of s.items || []) if (doneSets(it).length && P().exercises[it.ex]) seen[it.ex] = (seen[it.ex] || 0) + 1;
+    for (const s of sessionsSorted(state)) for (const it of s.items || []) if (it.kind !== "prep" && doneSets(it).length && P().exercises[it.ex]) seen[it.ex] = (seen[it.ex] || 0) + 1;
     return Object.keys(seen).sort((a, b) => P().exercises[a].name.localeCompare(P().exercises[b].name));
   }
   /* A lift counts as stalled when its best set hasn't improved over its last three sessions. */
   function stalled(state) {
     const out = [];
     for (const exId of exercisesDone(state)) {
-      const s = series(state, exId).filter((x) => x.key !== "topup");
+      const s = series(state, exId).filter((x) => x.key !== "topup" && !x.part);
       if (s.length < 3) continue;
       const a = s.slice(-3);
       if (a[2].e1 <= a[1].e1 && a[1].e1 <= a[0].e1) out.push({ ex: exId, name: P().exercises[exId].name, from: a[0], to: a[2] });
@@ -295,25 +331,36 @@
   function scaleVerdict(state, date) {
     const rules = P().scale;
     const thisMon = U.monday(date);
-    const done = weeks(state).filter((w) => w.mon < thisMon || U.dow(date) === 0);
+    // The first full week from the date the plan names is the starting point. Earlier weeks are shown but never judged.
+    const base = U.dow(rules.judgedFrom) === 1 ? rules.judgedFrom : U.addDays(U.monday(rules.judgedFrom), 7);
+    const first = U.addDays(base, 20); // the Sunday that ends the third week: the first two weekly changes there can be
+    const done = weeks(state).filter((w) => w.mon < thisMon || U.dow(date) === 0).map((w) => (w.mon <= base ? Object.assign({}, w, { change: null }) : w));
     const lastTwo = done.slice(-2);
-    if (date < rules.judgedFrom) return { kind: "wait", text: rules.before, weeks: lastTwo };
-    if (lastTwo.length < 2 || lastTwo[0].change == null || lastTwo[1].change == null || lastTwo.some((w) => w.n < 3)) {
-      return { kind: "need", text: "Weigh in most mornings. The plan needs two full weeks of averages (3 or more weigh-ins each) before it judges the trend.", weeks: lastTwo };
+    const when1 = "Your first verdict can come on " + U.nice(first);
+    if (date < rules.judgedFrom) return { kind: "wait", text: rules.before + " " + when1 + ".", weeks: lastTwo };
+    if (date < first) return { kind: "need", text: when1 + ". It needs 3 or more weigh-ins in each week from " + U.short(base) + ". Until then, your weekly averages are here to read, not to act on.", weeks: lastTwo };
+    if (lastTwo.length < 2 || lastTwo[0].change == null || lastTwo[1].change == null || done.slice(-3).some((w) => w.n < 3)) {
+      return { kind: "need", text: "Weigh in most mornings. The plan needs three weeks in a row, with 3 or more weigh-ins in each, before it judges the trend.", weeks: lastTwo };
     }
     const d1 = -lastTwo[1].change, d2 = -lastTwo[0].change;
-    const ws = waistSeries(state);
-    let shrinking = false;
-    if (ws.length >= 2) {
-      const latest = ws[ws.length - 1];
-      const old = ws.filter((x) => U.daysBetween(x.date, latest.date) >= 13).pop();
-      shrinking = !!old && old.v - latest.v >= 0.5;
-    }
+    const up = (d) => d <= -0.1 + 1e-9; // less than 0.1 kg either way is holding
+    // The waist needs two readings about two weeks apart. Without them the app doesn't know, and says so.
+    const ws = waistSeries(state), latest = ws[ws.length - 1] || null;
+    const old = latest ? ws.filter((x) => U.daysBetween(x.date, latest.date) >= 13).pop() || null : null;
+    const stale = !!latest && U.daysBetween(latest.date, date) > 14;
+    const known = !!old && !stale, shrinking = known && old.v - latest.v >= 0.5;
     if (d1 > 0.4 && d2 > 0.4) return { kind: "fast", text: "Dropping more than 0.4 kg a week for two weeks. " + rules.rows[3][1], weeks: lastTwo };
     if (d1 < 0.15 && d2 < 0.15) {
+      const rising = up(d1) && up(d2);
+      if (!known) {
+        const sun = U.dow(date) === 0 ? "today" : "on Sunday";
+        return { kind: "tape", text: (rising ? "Your weight has gone up two weeks running. " : "Your weight is holding. ") + (stale ? "Your last waist reading is from " + U.short(latest.date) + ". Measure it again " + sun : latest ? "One waist reading isn't enough to compare. Measure it again " + sun : "Measure your waist " + sun) + " to know what that means.", weeks: lastTwo };
+      }
+      if (shrinking && rising) return { kind: "ok", text: "Your weight is up two weeks running but your waist is shrinking. See what next week does.", weeks: lastTwo };
       if (shrinking) return { kind: "ok", text: "Your weight is holding while your waist shrinks. That's recomposition. Keep going.", weeks: lastTwo };
-      return { kind: "slow", text: "Less than 0.15 kg a week for two weeks and your waist isn't shrinking. " + rules.rows[2][1] + " If that would take weekdays below 1,600 calories, check in with Claude first.", weeks: lastTwo };
+      return { kind: "slow", text: (rising ? "Your weight has gone up two weeks running" : "Less than 0.15 kg a week for two weeks") + " and your waist isn't shrinking. " + rules.rows[2][1] + " If that would take weekdays below 1,600 calories, check in with Claude first.", weeks: lastTwo };
     }
+    if (up(d1)) return { kind: "up", text: "Up " + U.num(-d1, 1) + " kg " + (lastTwo[1].mon === thisMon ? "this" : "last") + " week. One week doesn't call for a change. See what next week does.", weeks: lastTwo };
     return { kind: "ok", text: "On track. Keep going.", weeks: lastTwo };
   }
   function goalCountdown(date) {

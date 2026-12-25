@@ -57,7 +57,8 @@
     const s = Sync.status(), u = A.user();
     let h = '<section class="placard"><div class="strip"><h2 class="h2">Backup</h2><span class="sub">OneDrive, Apps, Recomp. It\'s also how Claude reads your log at check-ins.</span></div><div class="pad">' +
       '<span>' + esc(s.text) + (u && A.signedIn() ? ' <span class="tiny">Signed in as ' + esc(u.hint || u.name) + ".</span>" : "") + "</span>";
-    if (S.isFull()) h += '<div class="flag">This phone is out of room for the log. Sign in so it saves to OneDrive, then tell Claude.</div>';
+    if (S.isFull()) h += '<div class="flag">Not saved on this phone. Sign in so it saves to OneDrive, then tell Claude.</div>';
+    h += S.notices().map((x) => '<div class="flag">' + esc(x) + "</div>").join("");
     h += '<div class="wrap">';
     if (!A.configured()) h += "";
     else if (!A.signedIn()) h += '<button type="button" class="btn go" data-act="signIn">' + App.icon("cloud") + "<span>Sign in with Microsoft</span></button>";

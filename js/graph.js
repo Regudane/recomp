@@ -52,20 +52,21 @@
     return r;
   }
   const parse = (t) => JSON.parse(String(t).replace(/^﻿/, ""));
-  /* A JSON file: { data, eTag }, or null if it isn't there. Throws { code: "corrupt" } if it won't read as JSON. */
+  /* A JSON file: { data, eTag, text }, or null if it isn't there. Throws { code: "corrupt", text, eTag } if it won't read as JSON. */
   async function readJson(path) {
     const it = await item(path);
     if (!it) return null;
     const t = await (await fetchLink(it)).text();
-    try { return { data: parse(t), eTag: it.eTag }; } catch (e) { throw { code: "corrupt", message: path.split("/").pop() + " won't read as JSON." }; }
+    try { return { data: parse(t), eTag: it.eTag, text: t }; } catch (e) { throw { code: "corrupt", text: t, eTag: it.eTag, message: path.split("/").pop() + " won't read as JSON." }; }
   }
   /* Writes a JSON file. opts.ifMatch: only if it hasn't changed since (its eTag). opts.create: only if it isn't there yet. */
-  async function putJson(path, obj, opts) {
+  const putJson = (path, obj, opts) => putText(path, JSON.stringify(obj, null, 1) + "\n", opts);
+  async function putText(path, text, opts) {
     opts = opts || {};
     const headers = { "Content-Type": "application/json" };
     if (opts.ifMatch) headers["If-Match"] = opts.ifMatch;
     const q = opts.create ? "?@microsoft.graph.conflictBehavior=fail" : "";
-    const r = await call("PUT", "/me/drive/root:/" + enc(path) + ":/content" + q, { headers, body: JSON.stringify(obj, null, 1) + "\n" });
+    const r = await call("PUT", "/me/drive/root:/" + enc(path) + ":/content" + q, { headers, body: text });
     if (!r.ok) throw await problem(r);
     return r.json();
   }
@@ -103,5 +104,5 @@
     const r = await call("DELETE", "/me/drive/root:/" + enc(path));
     if (!r.ok && r.status !== 404) throw await problem(r);
   }
-  window.RCGraph = { item, readJson, putJson, getBlob, putBlob, remove, parse };
+  window.RCGraph = { item, readJson, putJson, putText, getBlob, putBlob, remove, parse };
 })();

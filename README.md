@@ -30,6 +30,11 @@ open its address in Safari on the iPhone, then Share, Add to Home Screen.
   run where every day eats at the higher level (`food.highRuns`, such as a holiday break). The Plan tab lists
   them with today's kind of day first, and the daily tick takes its calories and its count of shakes from the
   same place (`foodOn` in `js/engine.js`). A plan without those fields shows its one-line `food.note` instead.
+- **Two copies of a session.** When the phone and OneDrive both hold a session, every set logged in either is kept
+  (`mergeSession` in `js/store.js`). `gone` lists the times of sets that were undone, and `e` on a set is when it was
+  corrected. A record the app can't read moves to `aside` in the log and is never deleted.
+- **Comments.** "Tell Claude" on the session screen adds to the log's own `comments` list, apart from the sessions.
+- **Lifts on hold.** `hold: { lifts, until, tag }` in the plan file puts a tag on lifts the plan leaves out for now.
 - **Rest alerts on the lock screen.** An iPhone only lets a web app reach the lock screen through a push
   notification, and a push has to be handed to Apple at the moment it is due. So when a rest starts, the phone
   builds the notification itself (`js/push.js`: encrypted for that phone, signed with the app's key) and gives

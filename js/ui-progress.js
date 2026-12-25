@@ -34,7 +34,7 @@
     return h + "</section>";
   }
   function liftsCard() {
-    const s = st(), ids = E.exercisesDone(s).filter((id) => id !== "cable-external-rotation");
+    const s = st(), ids = E.exercisesDone(s).filter((id) => E.series(s, id).length);
     if (!ids.length) return "";
     return '<section class="placard"><div class="strip"><h2 class="h2">Lifts</h2><span class="sub">Best set each session. Tap one for its history.</span></div>' + ids.map((id) => {
       const ser = E.series(s, id), last = ser[ser.length - 1], first = ser[0], ex = P().exercises[id];
@@ -53,7 +53,7 @@
     h += x.items.map((it) => {
       const ex = P().exercises[it.ex] || { name: it.ex, equip: "machine" }, sets = E.doneSets(it);
       return '<div class="item" style="align-items:flex-start"><span class="stack" style="gap:2px;min-width:0"><span style="font-weight:600">' + esc(ex.name) + "</span>" + (it.note ? '<span class="tiny">' + esc(it.note) + "</span>" : "") + '</span><span class="stack" style="gap:2px;align-items:flex-end;text-align:right;flex:none;white-space:nowrap">' +
-        (it.skip ? '<span class="small">Skipped</span>' : sets.length ? sets.map((z) => '<span class="num" style="font-size:17px">' + setText(z, ex, it.kind === "prep") + "</span>").join("") : '<span class="small">No sets</span>') + "</span></div>";
+        (sets.map((z) => '<span class="num" style="font-size:17px">' + setText(z, ex, it.kind === "prep") + "</span>").join("") + (it.skip ? '<span class="small">' + (sets.length ? "Rest skipped" : "Skipped") + "</span>" : sets.length ? "" : '<span class="small">No sets</span>')) + "</span></div>";
     }).join("") + "</div>";
     h += fix + '<button type="button" class="btn quiet" data-act="sessionDelete" data-id="' + id + '">Delete this session</button>';
     App.sheet(h);

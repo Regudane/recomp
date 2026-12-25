@@ -5,31 +5,56 @@
   S.load();
   App.tab = "train"; // the app always opens on Train: that's what it's for at the gym
 
+  const calm = () => { const a = document.activeElement; return !App.sheetOpen() && !(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)); };
+  // Everything he needs in the gym starts now. Finishing a sign-in can be slow on a weak signal, so it comes after.
+  App.render();
+  setInterval(() => { if (window.RC_PLAN) T.tick(); }, 250);
+  if (window.RC_PLAN && T.active()) T.Wake.on();
+
   let note = null;
   try {
     const r = await A.finish();
     if (r && r.error) note = r.error;
-    else if (r && r.ok) note = "Signed in. Your log now saves to OneDrive.";
+    else if (r && r.ok && !r.quiet) note = "Signed in. Your log now saves to OneDrive.";
   } catch (e) { note = (e && e.message) || "The sign-in didn't finish. Try again from the Plan tab."; }
 
-  App.render();
-  setInterval(() => { if (window.RC_PLAN) T.tick(); }, 250);
-  if (window.RC_PLAN && T.active()) T.Wake.on();
-  if (note) App.toast(note, 4500);
+  if (note && calm()) App.render();
+  if (S.wasDamaged()) App.toast("The log on this phone couldn't be read. The damaged copy is kept. " + (A.signedIn() ? "Looking in OneDrive for your log." : "Sign in on the Plan tab to look for your log in OneDrive."), 9000);
+  else if (note) App.toast(note, 4500);
 
-  const calm = () => { const a = document.activeElement; return !App.sheetOpen() && !(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)); };
   S.sub((st, opts) => { if (opts.merged && calm()) App.render(); });
   Sync.onChange((what) => { if ((what === "plan" || !window.RC_PLAN || App.tab === "plan") && calm()) App.render(); });
 
-  if (A.signedIn()) Sync.run();
+  /* Back up, and if Microsoft's day-long pass has run out, ask for a new one quietly. Never during a session, with
+     something open or being typed, or after he has signed out himself (then there is no user). */
+  const mayAsk = () => A.configured() && !A.signedIn() && !!A.user() && A.maySilent() && !T.active() && calm() && navigator.onLine && document.visibilityState === "visible";
+  let asking = false;
+  async function backUp() {
+    if (A.signedIn()) await Sync.run(); // this is what finds out that the pass is dead
+    if (asking || !mayAsk()) return;
+    asking = true;
+    try { await A.silent(mayAsk); } catch (e) {} finally { asking = false; }
+  }
+  backUp();
   if (window.RCPush) window.RCPush.verify();
-  else if (A.configured() && A.user() && A.maySilent() && !T.active() && navigator.onLine) A.silent().catch(() => {});
 
+  /* A new day: draw the screen again, so that a weight, tick or waist typed now goes under today. Leaving the box first
+     saves what was typed last night under last night's date. A sheet that belongs to the old day closes. */
   let day = U.today();
+  function newDay() {
+    if (U.today() === day) return;
+    const a = document.activeElement;
+    if (a && a.matches && a.matches("[data-date]")) a.blur();
+    if (App.sheetOpen() && document.querySelector("#sheet [data-date]")) App.closeSheet();
+    if (!calm()) return; // still typing a set or a note: try again shortly
+    day = U.today();
+    App.render();
+  }
+  setInterval(() => { if (document.visibilityState === "visible") newDay(); }, 1000);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
-    if (U.today() !== day) { day = U.today(); if (calm()) App.render(); }
-    if (A.signedIn()) Sync.soon(1200);
+    newDay();
+    setTimeout(backUp, 1200);
   });
 
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {

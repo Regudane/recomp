@@ -55,7 +55,26 @@
     const v = E.weightOn(st(), date);
     return '<input class="inp numi" id="' + id + '" inputmode="decimal" autocomplete="off" placeholder="kg" value="' + (v ? U.num(v, 2) : "") + '" data-chg="weighIn" data-date="' + date + '" aria-label="Weight in kilograms">';
   }
+  /*
+    Saved as he types, a moment after he stops, and at once if the app is put away: closing the app doesn't leave the
+    box first. Nothing is said or redrawn until he leaves the box, which goes through "weighIn" below as before.
+  */
+  let typing = null, typed = null;
+  function keepTyped() {
+    clearTimeout(typing);
+    const el = typed; typed = null;
+    if (!el) return;
+    const date = el.dataset.date, v = App.numOf(el.value), n = v == null ? 0 : Math.round(v * 100) / 100;
+    if (n >= 30 && n <= 250 && E.weightOn(st(), date) !== n) S.change((x) => { x.weights[date] = { v: n, u: S.now() }; }, { quiet: true });
+  }
+  document.addEventListener("input", (e) => {
+    if (!e.target.matches || !e.target.matches('[data-chg="weighIn"]')) return;
+    typed = e.target; clearTimeout(typing); typing = setTimeout(keepTyped, 700);
+  });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") keepTyped(); });
+  window.addEventListener("pagehide", keepTyped);
   App.onChange("weighIn", (el) => {
+    clearTimeout(typing); typed = null;
     const date = el.dataset.date, raw = el.value.trim();
     if (raw === "") {
       if (st().weights[date]) S.change((x) => { x.weights[date] = { v: 0, del: true, u: S.now() }; }, { quiet: true });

@@ -6,6 +6,7 @@
 (function () {
   "use strict";
   const U = window.RCU, S = window.RCStore;
+  const NOTE_MAX = 2000;
   const views = {}, acts = {}, chgs = {}, after = [];
   const I = {
     train: '<path d="M6 8v8"/><path d="M3 10v4"/><path d="M18 8v8"/><path d="M21 10v4"/><path d="M6 12h12"/>',
@@ -71,6 +72,10 @@
       root.querySelectorAll("[name]").forEach((el) => { out[el.name] = el.type === "checkbox" ? el.checked : el.value; });
       return out;
     },
+    /* A note box: holds 2,000 letters, and counts down the last 100 under it. attrs go on the box itself. */
+    noteBox(attrs, text) {
+      return "<textarea " + attrs + ' maxlength="' + NOTE_MAX + '">' + U.esc(text || "") + '</textarea><span class="small" data-left role="status"></span>';
+    },
     numOf(v) { const n = parseFloat(String(v == null ? "" : v).replace(",", ".")); return isFinite(n) ? n : null; },
   };
 
@@ -78,7 +83,7 @@
     const el = e.target.closest("[data-act]");
     if (!el) return;
     const name = el.dataset.act;
-    if (name === "veil") { if (e.target === el) App.closeSheet(); return; }
+    if (name === "veil") { if (e.target === el) { const f = el.querySelector('[data-act="oddFix"]'); if (f) f.click(); else App.closeSheet(); } return; }
     if (name === "tab") { App.go(el.dataset.tab); return; }
     if (name === "closeSheet") { App.closeSheet(); return; }
     const fn = acts[name];
@@ -92,9 +97,39 @@
     const fn = chgs[el.dataset.chg];
     if (fn) { try { fn(el, e); } catch (err) { console.error(err); App.toast("That didn't work: " + err.message); } }
   });
+  document.addEventListener("input", (e) => {
+    const el = e.target, line = el.tagName === "TEXTAREA" && el.nextElementSibling;
+    if (!line || !line.hasAttribute("data-left")) return;
+    const left = NOTE_MAX - el.value.length;
+    line.classList.toggle("limit", left <= 0);
+    line.textContent = left <= 0 ? "That's the limit: 2,000 letters." : left <= 100 ? left + (left === 1 ? " letter left" : " letters left") : "";
+  });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && App.sheetOpen()) App.closeSheet(); });
   /* Number boxes: pressing Enter (or Done on the phone keyboard) leaves the box, which saves it. */
   document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches && e.target.matches("input[inputmode]")) e.target.blur(); });
+
+  /*
+    Number boxes: the first number typed after tapping into a box replaces what was there. The text is selected, but
+    an iPhone can drop that selection as the tap ends, so the first character typed also clears the old number by
+    itself. A second tap in the same box places the cursor, for changing one digit.
+  */
+  const isNum = (el) => !!(el && el.matches && el.matches("input[inputmode]"));
+  let fresh = null, tapped = false;
+  document.addEventListener("focusin", (e) => { fresh = isNum(e.target) ? e.target : null; tapped = false; });
+  document.addEventListener("focusout", () => { fresh = null; });
+  document.addEventListener("click", (e) => {
+    if (!isNum(e.target) || e.target !== fresh) return;
+    if (tapped) { fresh = null; return; }
+    tapped = true;
+    const el = e.target, all = () => { if (fresh === el) try { el.setSelectionRange(0, el.value.length); } catch (err) {} };
+    all(); setTimeout(all, 0);
+  });
+  document.addEventListener("input", (e) => {
+    const el = e.target;
+    if (el !== fresh) return;
+    fresh = null;
+    if (e.inputType === "insertText" && e.data && el.value.length > e.data.length) el.value = e.data;
+  }, true);
 
   /* Photos and clips live in the phone's database, so their addresses are filled in after a screen is drawn. */
   App.afterRender((root) => {
@@ -108,6 +143,17 @@
       if (el.tagName === "VIDEO") { el.muted = true; const p = el.play(); if (p && p.catch) p.catch(() => {}); }
     });
   });
+
+  /* The phone couldn't keep the last change: say so on every tab until a save works. */
+  S.onSaveState((failed) => {
+    const el = document.getElementById("notsaved");
+    el.hidden = !failed;
+    el.innerHTML = failed ? "<span>Not saved on this phone. Keep Recomp open, or you could lose what you just logged.</span>" +
+      '<div class="wrap"><button type="button" class="btn" data-act="saveAgain">Try again</button><button type="button" class="btn" data-act="exportLog">Download a copy</button></div>' : "";
+    document.body.classList.toggle("nosave", failed);
+    document.body.style.setProperty("--ns", el.offsetHeight + "px");
+  });
+  App.on("saveAgain", () => { if (S.retrySave()) App.toast("Saved."); });
 
   window.RCApp = App;
 })();
