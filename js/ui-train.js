@@ -86,6 +86,7 @@
     return out;
   }
   /* Lighter sets before the first exercise for a muscle. Worked out from today's working weight. */
+  const LIGHTER = "Warm up with 1 or 2 lighter sets first. They don't count.";
   function warmupText(sess, at, item, ex, c) {
     if (item.kind === "prep" || item.skip || doneCount(item) || isBody(ex)) return "";
     const mine = ex.main || [];
@@ -93,8 +94,8 @@
     const earlier = sess.items.slice(0, at).some((it) => it.kind !== "prep" && !it.skip && ((P().exercises[it.ex] || {}).main || []).some((m) => mine.indexOf(m) >= 0));
     if (earlier) return "";
     const w = c.targets[0] && c.targets[0].w;
-    if (!w || w < 6) return c.kind === "first" ? "Warm up with 1 or 2 lighter sets first. They don't count." : "";
-    const step = E.incFor(st(), item.ex), fit = (x) => Math.max(step, Math.round(x / step) * step);
+    if (!w || w < 6) return c.kind === "first" || c.kind === "guess" ? LIGHTER : "";
+    const fit = (x) => Math.max(E.stepFrom(st(), item.ex, 0, 1), E.fitDown(st(), item.ex, x));
     const a = fit(w * 0.5), b = fit(w * 0.75);
     const unit = " kg" + (ex.each ? " each" : "");
     if (b >= w || b <= a) return "Warm up first: 8 easy reps with " + U.num(a) + unit + ". It doesn't count as a set.";
@@ -282,15 +283,23 @@
 
   /* ---------- the session screen ---------- */
   function picsHtml(exId, low) {
-    const ex = P().exercises[exId], clip = st().clips[exId], hide = (st().ui.hideClip || {})[exId];
+    const ex = P().exercises[exId], clip = st().clips[exId], hide = (st().ui.hideClip || {})[exId], small = low ? " low" : "";
     if (clip && !clip.del && clip.path && !hide) {
-      return '<div class="pics one"><figure><video data-file="' + esc(clip.path) + '" data-clip="' + esc(exId) + '" muted loop playsinline preload="auto"></video><figcaption><span class="tag">Your clip</span></figcaption></figure></div>';
+      return '<div class="pics one' + small + '"><figure><video data-file="' + esc(clip.path) + '" data-clip="' + esc(exId) + '" muted loop playsinline preload="auto"></video><figcaption><span class="tag">Your clip</span></figcaption></figure></div>';
     }
     if (!ex.pic) return '<div class="nopic">No picture for this one. Film your own and it shows here.</div>';
-    if (ex.one) return '<div class="pics one"><figure><img src="media/' + ex.pic + "-" + ex.one + '.webp" alt="' + esc(ex.name) + '"></figure></div>';
-    return '<div class="pics' + (low ? " low" : "") + '"><figure><img src="media/' + ex.pic + '-start.webp" alt="' + esc(ex.name) + ', start position"><figcaption><span class="tag">Start</span></figcaption></figure>' +
+    if (ex.one) return '<div class="pics one' + small + '"><figure><img src="media/' + ex.pic + "-" + ex.one + '.webp" alt="' + esc(ex.name) + '"></figure></div>';
+    return '<div class="pics' + small + '"><figure><img src="media/' + ex.pic + '-start.webp" alt="' + esc(ex.name) + ', start position"><figcaption><span class="tag">Start</span></figcaption></figure>' +
       '<figure><img src="media/' + ex.pic + '-peak.webp" alt="' + esc(ex.name) + ', halfway through the rep"><figcaption><span class="tag">Halfway</span></figcaption></figure></div>';
   }
+  /*
+    What the engine says after the set he logged last on a lift: go up, drop, stay, or that the weight looks off for him.
+    It carries the next set's weight and reps. Worked out each time, never kept. Nothing while he fixes an old session.
+  */
+  const nextSet = (sess, at) => (sess.endWas || sess.items[at].skip ? null : E.nextSet(st(), sess, at));
+  const isNote = (n) => !!n && ["heavy", "easy", "hard", "strong"].indexOf(n.kind) >= 0;
+  /* The lift he logged last, by when each set was ticked, or -1. */
+  function lastLift(sess) { return sess.items.reduce((a, it, k) => { const t = it.sets.reduce((b, x) => (x && x.t > b ? x.t : b), 0); return t > a[1] ? [k, t] : a; }, [-1, 0])[0]; }
   function draft(sess, at, i, item, c, slot) {
     const e = st().ui.edit;
     if (e && e.sid === sess.id && e.at === at && e.i === i) return e;
@@ -298,14 +307,17 @@
     if (done && done.t) return { sid: sess.id, at, i, w: done.w, r: done.r, rir: done.rir };
     const t = c.targets[Math.min(i, c.targets.length - 1)] || {};
     const prev = item.sets[i - 1];
-    const w = prev && prev.t ? prev.w : t.w;
-    const r = t.aim != null ? t.aim : prev && prev.t ? prev.r : slot.reps === "max" ? null : slot.reps[0];
+    const nx = prev && prev.t ? nextSet(sess, at) : null;
+    const w = nx ? nx.w : prev && prev.t ? prev.w : t.w;
+    const r = nx && nx.aim != null ? nx.aim : t.aim != null ? t.aim : prev && prev.t ? prev.r : slot.reps === "max" ? null : slot.reps[0];
     return { sid: sess.id, at, i, w: w == null || (slot.kind === "prep" && !w) ? null : w, r, rir: slot.rir ? slot.rir[1] : null };
   }
-  function editorHtml(d, ex, slot, isDone) {
+  /* Which set an entry box belongs to. A box can report its number late, when the card has already moved on (see "edit"). */
+  function setKey(sess, at, i) { const it = sess.items[at], x = it.sets[i]; return [sess.id, at, i, it.ex, x && x.t ? "done" : "open"].join(":"); }
+  function editorHtml(d, ex, slot, isDone, key) {
     const rirs = slot.rir ? '<div class="step"><span class="lab">Reps left in reserve</span><div class="opts">' +
       [0, 1, 2, 3, 4].map((v) => '<button type="button" class="opt' + (d.rir === v ? " on" : "") + '" data-act="setRir" data-v="' + v + '">' + (v === 4 ? "4+" : v) + "</button>").join("") + "</div></div>" : "";
-    return '<div class="editor"><div class="steps">' +
+    return '<div class="editor" data-set="' + esc(key) + '"><div class="steps">' +
       '<div class="step"><label for="ed-w">' + (isBody(ex) ? "Added weight, kg" : "Weight, kg" + (ex.each ? " each" : "") + (slot.kind === "prep" ? " (optional)" : "")) + '</label><div class="ctl"><button type="button" data-act="stepW" data-d="-1" aria-label="Less weight">&minus;</button>' +
       '<input id="ed-w" inputmode="decimal" autocomplete="off" data-chg="edit" value="' + (d.w == null ? "" : U.num(d.w)) + '" placeholder="kg"><button type="button" data-act="stepW" data-d="1" aria-label="More weight">+</button></div></div>' +
       '<div class="step"><label for="ed-r">Reps' + (ex.side ? " each side" : "") + '</label><div class="ctl"><button type="button" data-act="stepR" data-d="-1" aria-label="Fewer reps">&minus;</button>' +
@@ -336,8 +348,11 @@
 
     const clip = s.clips[item.ex] && !s.clips[item.ex].del;
     const canSwap = !nDone && swapOptions(slotOf(plan, item), item).length > 1;
-    const tip = tipFor(slot, item, ex);
-    h += '<section class="placard"><div class="strip"><h2 class="h2">' + esc(ex.name) + (item.kind === "prep" ? ", warm-up" : "") + '</h2><span class="sub">' + esc(works(ex)) + "</span></div>" + picsHtml(item.ex, STOP[item.ex]) +
+    const tip = tipFor(slot, item, ex), est = c.kind === "guess", nx = nextSet(sess, at), note = isNote(nx);
+    // the last set of a lift moves him on at once, so a note about it shows on the next card, only while no set box is open
+    const was = resting && openI < 0 ? lastLift(sess) : -1, about = was >= 0 && was !== at ? nextSet(sess, was) : null;
+    if (isNote(about)) h += '<section class="placard" id="about"><div class="pad" style="gap:2px"><span class="lab">About your ' + esc(P().exercises[sess.items[was].ex].name.toLowerCase()) + '</span><span class="h3">' + esc(about.title) + '</span><span class="small">' + esc(about.detail) + "</span></div></section>";
+    h += '<section class="placard"><div class="strip"><h2 class="h2">' + esc(ex.name) + (item.kind === "prep" ? ", warm-up" : "") + '</h2><span class="sub">' + esc(works(ex)) + "</span></div>" + picsHtml(item.ex, STOP[item.ex] || note || c.low) +
       (ex.picNote ? '<div class="pad small rule">' + esc(ex.picNote) + "</div>" : "") +
       '<div class="foot"><div><span style="font-size:15px;font-weight:600">' + esc(setsLine(item.planned, slot, ex)) + '</span><span class="small">' +
       (slot.rir ? "Stop " + esc(E.rirText(slot.rir)) + (slot.rir[1] === 1 && slot.rir[0] === 1 ? " rep" : " reps") + " short of failure" : "Light weight") + "</span>" + (STOP[item.ex] ? '<strong class="stop">' + esc(STOP[item.ex]) + "</strong>" : "") + "</div></div>" +
@@ -348,26 +363,27 @@
     if (item.skip) {
       h += '<div class="flag">Skipped today. <button type="button" class="btn quiet" data-act="unskip">Bring it back</button></div>';
     } else {
-      const badge = c.kind === "up" ? '<span class="badge up">' + App.icon("up") + "</span>" : c.kind === "hold" ? '<span class="badge">' + App.icon("same") + "</span>" : '<span class="badge">' + App.icon("star") + "</span>";
-      h += '<div class="coach">' + badge + '<div class="stack" style="gap:1px"><span class="h2">' + esc(c.title) + '</span><span class="small">' + esc(c.detail) + "</span></div></div>";
+      const say = nx || c;
+      const badge = note ? '<span class="badge">' + (nx.kind === "easy" ? App.icon("up") : "?") + "</span>" : nx ? '<span class="badge">' + App.icon("star") + "</span>" : c.kind === "up" ? '<span class="badge up">' + App.icon("up") + "</span>" : c.kind === "hold" || c.kind === "down" ? '<span class="badge">' + App.icon("same") + "</span>" : '<span class="badge">' + App.icon("star") + "</span>";
+      h += '<div class="coach">' + badge + '<div class="stack" style="gap:1px"><span class="h2">' + esc(say.title) + '</span><span class="small">' + esc(say.detail) + "</span></div></div>";
       if (c.flag) h += '<div class="flag">' + esc(c.flag) + "</div>";
-      const warm = warmupText(sess, at, item, ex, c);
+      const warm = est && !nDone && warmupText(sess, at, item, ex, c) ? LIGHTER : warmupText(sess, at, item, ex, c);
       if (warm) h += '<div class="warm"><span class="tag">Warm-up</span><span class="small">' + esc(warm) + "</span></div>";
       const before = c.last ? c.last.sets : [];
 
-      h += '<section class="placard sets" aria-label="Sets"><div class="cols"><span>Set</span><span>Weight</span><span>Reps</span><span>' + (slot.rir ? "In reserve" : "") + "</span><span>Done</span></div>";
+      h += '<section class="placard sets" aria-label="Sets"><div class="cols"><span>Set</span><span>' + (est && !nDone ? "Estimate" : "Weight") + '</span><span>Reps</span><span>' + (slot.rir ? "In reserve" : "") + "</span><span>Done</span></div>";
       for (let i = 0; i < item.planned; i++) {
         const done = item.sets[i] && item.sets[i].t ? item.sets[i] : null;
         const t = c.targets[Math.min(i, c.targets.length - 1)] || {};
         const cls = done ? "done" : i === firstOpen ? "next" : "later";
         const prep = slot.kind === "prep";
-        const wv = done ? wLabel(done.w, ex, prep) : wLabel(i > 0 && item.sets[i - 1] && item.sets[i - 1].t ? item.sets[i - 1].w : t.w, ex, prep);
-        const rv = done ? done.r : slot.kind === "prep" ? slot.reps[0] : t.aim != null && c.kind !== "up" && slot.reps !== "max" ? t.aim + "+" : slot.reps === "max" ? (t.aim != null ? t.aim + "+" : "max") : slot.reps[0] + " to " + slot.reps[1];
+        const wv = done ? wLabel(done.w, ex, prep) : wLabel(nx ? nx.w : i > 0 && item.sets[i - 1] && item.sets[i - 1].t ? item.sets[i - 1].w : t.w, ex, prep);
+        const rv = done ? done.r : slot.kind === "prep" ? slot.reps[0] : t.aim != null && c.kind !== "up" && !est && !nx && slot.reps !== "max" ? t.aim + "+" : slot.reps === "max" ? (t.aim != null ? t.aim + "+" : "max") : slot.reps[0] + " to " + slot.reps[1];
         const iv = !slot.rir ? "" : done ? (done.rir == null ? "" : done.rir >= 4 ? "4+" : done.rir) : E.rirText(slot.rir);
         h += '<button type="button" class="set ' + cls + '" data-act="editSet" data-i="' + i + '" aria-label="Set ' + (i + 1) + (done ? ", done. Tap to change" : "") + '"><span class="n">' + (i + 1) + '</span><span class="v">' + esc(wv) +
           '</span><span class="v">' + esc(rv) + '</span><span class="v">' + esc(iv) + '</span><span class="tick"><span class="box' + (done ? " on" : "") + '">' + (done ? App.icon("check") : "") + "</span></span>" +
           (before[i] ? '<span class="prev">Last time ' + esc(wLabel(before[i].w || 0, ex)) + " &times; " + before[i].r + (before[i].rir == null ? "" : ", " + (before[i].rir >= 4 ? "4+" : before[i].rir) + " in reserve") + "</span>" : "") + "</button>";
-        if (i === openI) h += editorHtml(draft(sess, at, i, item, c, slot), ex, slot, !!done);
+        if (i === openI) h += editorHtml(draft(sess, at, i, item, c, slot), ex, slot, !!done, setKey(sess, at, i));
       }
       h += "</section>";
     }
@@ -495,11 +511,11 @@
     keepDraft(draft(c.sess, c.at, i, c.item, co, c.slot));
     App.render();
   });
-  App.onChange("edit", () => { const d = readDraft(); if (d) keepDraft(d); });
+  // Only for the set the box was drawn for: with the cursor still in it, Done redraws the card and the old box speaks up late.
+  App.onChange("edit", (el) => { const d = readDraft(), box = el.closest(".editor"); if (d && box && box.dataset.set === setKey(d.ctx.sess, d.at, d.i)) keepDraft(d); });
   App.on("stepW", (el) => {
     const d = readDraft(); if (!d) return;
-    const inc = E.incFor(st(), d.ctx.item.ex), dir = Number(el.dataset.d);
-    d.w = Math.max(0, Math.round(((d.w == null ? 0 : d.w) + dir * inc) * 4) / 4);
+    d.w = E.stepFrom(st(), d.ctx.item.ex, Math.max(0, d.w || 0), Number(el.dataset.d));
     keepDraft(d);
     const box = document.getElementById("ed-w"); if (box) box.value = U.num(d.w);
   });
@@ -595,13 +611,15 @@
   App.on("more", () => {
     const c = cur(); if (!c) return;
     const opts = swapOptions(slotOf(c.plan, c.item), c.item);
-    const inc = E.incFor(st(), c.item.ex);
+    const own = (st().settings.inc || {})[c.item.ex], steps = (P().steps || {})[c.ex.equip], inc = steps ? own : E.incFor(st(), c.item.ex);
+    // the plan's own steps, such as "1 up to 10 kg, then 2", stay on until he picks a jump himself
+    const asPlan = steps ? '<option value=""' + (own ? "" : " selected") + ">" + esc(steps.map((x) => x[1] + (x[0] == null ? "" : " up to " + x[0] + " kg")).join(", then ")) + "</option>" : "";
     let h = '<h2 class="h2">' + esc(c.ex.name) + "</h2>";
     h += '<div class="wrap">' + (opts.length > 1 ? '<button type="button" class="btn" data-act="swapList">' + App.icon("swap") + "<span>Swap it</span></button>" : "") + '<button type="button" class="btn" data-act="addSet">Add a set</button>' +
       (c.item.planned > 1 && doneCount(c.item) < c.item.planned ? '<button type="button" class="btn" data-act="dropSet">One set fewer</button>' : "") +
       '<button type="button" class="btn" data-act="skip">Skip this exercise</button></div>';
     if (!isBody(c.ex) || true) {
-      h += '<div class="field"><label for="inc">Smallest weight jump on this one, kg</label><select id="inc" data-chg="setInc">' + [0.5, 1, 1.25, 2, 2.5, 5, 10].map((v) => "<option" + (v === inc ? " selected" : "") + ">" + v + "</option>").join("") + "</select></div>";
+      h += '<div class="field"><label for="inc">Smallest weight jump on this one, kg</label><select id="inc" data-chg="setInc">' + asPlan + [0.5, 1, 1.25, 2, 2.5, 5, 10].map((v) => "<option" + (v === inc ? " selected" : "") + ">" + v + "</option>").join("") + "</select></div>";
     }
     h += '<div class="field"><label for="exnote">Note to yourself for next time</label>' + App.noteBox('id="exnote" data-focus="no" data-chg="setNote" placeholder="Seat height, pin position, how it felt"', c.item.note) + '<span class="tiny">Shows on this lift next time. For Claude, use Tell Claude.</span></div>' +
       '<button type="button" class="btn solid" data-act="closeSheet">Close</button>';

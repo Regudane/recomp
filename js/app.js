@@ -39,7 +39,8 @@
     render() {
       const el = document.getElementById("view");
       let html;
-      const ready = !!window.RC_PLAN;
+      const ready = !!window.RC_PLAN, a = document.activeElement;
+      if (a && el.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) a.blur(); // what he typed is read before the screen is drawn, not after
       document.querySelector(".tabbar").hidden = !ready;
       try { html = !ready ? (App.setup ? App.setup() : "") : views[App.tab] ? views[App.tab]() : ""; }
       catch (e) { console.error(e); html = '<div class="flag">This screen hit a problem: ' + U.esc(e.message) + ". Your log is safe. Close and reopen the app, and tell Claude what you tapped.</div>"; }
