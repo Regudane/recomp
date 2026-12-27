@@ -114,13 +114,28 @@
   const onSaveState = (f) => saveSubs.push(f);
   /* Change the log. opts.local: a change that only matters on this phone (which screen is open, sync notes). */
   function change(fn, opts) {
-    const real = !(opts && opts.local), before = real ? setsNow() : null;
+    const real = !(opts && opts.local), before = real ? setsNow() : null, was = real ? stamps() : null;
     fn(state);
-    if (real) noteUndone(before);
+    if (real) { noteUndone(before); stampLater(was); }
     if (real) { state.meta.dirty = true; state.meta.edits = (state.meta.edits || 0) + 1; }
     persist();
     if (real) dirtyHooks.forEach((f) => { try { f(); } catch (e) { console.error(e); } }); // the log changed: backup wants to know, even when no screen needs redrawing
     if (!(opts && opts.quiet)) subs.forEach((f) => { try { f(state, opts || {}); } catch (e) { console.error(e); } });
+  }
+  /*
+    The newer copy of a record wins, so a change must never be stamped earlier than the one before it. That happens
+    when the phone's clock ran fast and was then put right: what he logged next looked older than the backup and was
+    dropped. was = every record's stamp before the change. Only a record that was stamped again is touched.
+  */
+  function stamps() {
+    const was = { settings: state.settings.u || 0 };
+    COLLS.forEach((k) => { const m = (was[k] = {}), c = state[k]; Object.keys(c).forEach((id) => { if (c[id]) m[id] = c[id].u || 0; }); });
+    return was;
+  }
+  function stampLater(was) {
+    const fix = (r, old) => { if (r && old && (r.u || 0) < old) r.u = old + 1; };
+    fix(state.settings, was.settings);
+    COLLS.forEach((k) => Object.keys(state[k]).forEach((id) => fix(state[k][id], was[k][id])));
   }
   /* What is logged in each session: { session id: { set time: "weight|reps|reserve", and "e" } }. */
   function setsNow() {
@@ -145,7 +160,7 @@
         have[x.t] = true;
         const o = was[x.t];
         if (!o) return;
-        if (o.v !== x.w + "|" + x.r + "|" + x.rir) x.e = now();
+        if (o.v !== x.w + "|" + x.r + "|" + x.rir) x.e = Math.max(now(), (o.e || 0) + 1);
         else if (o.e && !x.e) x.e = o.e;
       }));
       const lost = Object.keys(was).filter((t) => !have[t]).map(Number);

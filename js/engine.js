@@ -76,12 +76,14 @@
   }
   const doneSets = (item) => (item.sets || []).filter((s) => s && s.t && s.r > 0);
   /* Past times an exercise was done, newest first. key = only in that session type; skipId = leave this session out.
+     A session after skipId is left out too: fixing an old session must not show a later one as last time.
      Sets logged before the rest was skipped count (item.skip says so): they set the next weight and aim, but a
      part-done exercise never earns more weight and is never read as reps falling. */
   function history(state, exId, key, skipId) {
     const out = [];
     for (const s of sessionsSorted(state)) {
-      if (s.id === skipId || (key && s.key !== key)) continue;
+      if (skipId && s.id === skipId) break;
+      if (key && s.key !== key) continue;
       for (const it of s.items || []) {
         if (it.ex !== exId) continue;
         const d = doneSets(it);
@@ -172,7 +174,7 @@
       for (const it of s.items || []) {
         if (it.kind === "prep" || !guideOf(it.ex) || !doneSets(it).length) continue;
         const slot = slotIn(state, s, it, slots), asked = slot.rir ? slot.rir[1] : null;
-        for (const z of doneSets(it)) if (z.w > 0 && z.r + (z.rir || 0) <= 20 && !(upto && s.id === upto.sid && z.t >= upto.t)) (out[it.ex] = out[it.ex] || []).push({ w: z.w, r: z.r, rir: z.rir, sid: s.id, pushed: z.rir != null && asked != null && z.rir < asked });
+        for (const z of doneSets(it)) if (z.w > 0 && z.r + (z.rir || 0) <= 20 && !(upto && s.id === upto.sid && z.t >= upto.t)) (out[it.ex] = out[it.ex] || []).push({ w: z.w, r: z.r, rir: z.rir, sid: s.id, date: s.date, pushed: z.rir != null && asked != null && z.rir < asked });
       }
     }
     return out;
@@ -209,6 +211,33 @@
     const full = (g.std * lv.v) / perRep(lo, left), rel = g.under && history(state, g.under)[0];
     const w = nearest(state, exId, full * (g.care || 0.9), rel ? Math.min(full, Math.max.apply(null, rel.sets.map((s) => s.w || 0))) : full);
     return w > 0 ? { w, level: lv } : null;
+  }
+  /* The weight the "Light for you" note names for a set: what his other lifts point to and nothing past it, and never more
+     than his own sets on this lift that weren't easy. If that is no more than he lifted, there is nothing to say. mine = his other sets on it that count. */
+  function lightPoint(state, exId, s, lo, left, date, all, mine) {
+    const est = estimate(state, exId, lo, left, date, all), own = mine.filter((x) => x.rir != null && x.rir < 4).map(score);
+    const w = est ? est.w : 0;
+    return own.length ? Math.min(w, fitDown(state, exId, Math.max.apply(null, own) / perRep(lo, left))) : w;
+  }
+  /* Do two earlier sessions already sit at about this set's level? Then it is his. */
+  function settled(mine, s, not) {
+    const days = {};
+    mine.filter((x) => not.indexOf(x.sid) < 0).forEach((x) => (days[x.sid] = Math.max(days[x.sid] || 0, score(x))));
+    return Object.values(days).filter((v) => Math.abs(v - score(s)) <= 0.1 * score(s) + 1e-9).length >= 2;
+  }
+  const bandOf = (g) => { const b = P().guide.bands || {}; return b[g.fam] || b.default || null; };
+  /* Today's own session is left out, so the card's weight stays put once he has started.
+     Every set last time left 4 or more and his other lifts point higher: open heavier than the normal rules would. At
+     most two steps, and at most a third, above last time. { w, point } or null. */
+  function heavierStart(state, exId, slot, last, date, sessionId) {
+    const g = guideOf(exId), h = P().hold, lo = slot.reps[0], left = slot.rir ? slot.rir[1] : 2, was = rangeThen(last, exId);
+    if (!g || g.notes === false || (was && String(was) !== String(slot.reps)) || !last.sets.every((s) => s.w > 0 && s.rir >= 4 && s.r >= lo)) return null;
+    if (h && (h.lifts || []).indexOf(exId) >= 0 && (!h.until || date < h.until)) return null;
+    const all = ratedSets(state, date, sessionId ? { sid: sessionId, t: 0 } : null), lv = level(all, exId), band = bandOf(g), mine = all[exId] || [], best = bestOf(last.sets);
+    if (!lv || !band || best.r + best.rir > 20 || score(best) / (g.std * lv.v) >= band.easy || settled(mine.filter((x) => x.date < last.session.date), best, [last.session.id])) return null;
+    const point = lightPoint(state, exId, best, lo, left, date, all, mine), top = Math.max.apply(null, last.sets.map((s) => s.w));
+    const one = stepFrom(state, exId, top, 1), two = stepFrom(state, exId, one, 1), w = Math.min(fitDown(state, exId, point), two, Math.max(one, fitDown(state, exId, (top * 4) / 3)));
+    return w > top ? { w, point } : null;
   }
   /* A start for a day the plan itself calls lighter: from his hardest set, counting the reps he had left, the weight
      that should give the bottom of today's range at today's reserve. Rounded down to a weight he can pick up, and
@@ -390,6 +419,13 @@
             (allTop && !rirOk ? " You reached the top of the range, but closer to failure than planned. Get there with " + rt + " in reserve before adding weight." : "");
         }
       }
+      const today = (state.sessions || {})[sessionId], more = away < 21 && !(today && today.easy) ? heavierStart(state, exId, slot, last, date, sessionId) : null;
+      if (more && more.w > (targets[0].w || 0)) {
+        targets.forEach((t) => { t.w = more.w; t.aim = lo; });
+        kind = "up"; low = true;
+        title = "Start heavier: " + eachText(more.w, ex);
+        detail = cap(day) + ": " + setsText(sets, body) + ", with 4+ left. Your other lifts " + (more.w < more.point ? "point to about " + eachText(more.point, ex) : "say you can") + ". Stop " + rt + " short.";
+      }
       const whole = H.filter((h) => !h.item.skip);
       if (whole.length >= 3 && whole[0] === last) {
         const tot = (h) => h.sets.reduce((a, s) => a + s.r, 0), w = (h) => h.sets[0].w || 0;
@@ -419,7 +455,7 @@
     then.items[at].sets.forEach((s, j) => { if (s && (p < 0 || s.t >= then.items[at].sets[p].t)) p = j; });
     if (p >= 0) {
       const next = nextSet(st, then, at);
-      if (next) return next.w;
+      if (next && !next.own) return next.w;
       if (item.sets[p].w === suggested(state, sess, at, p)) return item.sets[p].w;
     }
     const c = coach(st, sess.key, Object.assign({}, slotIn(state, sess, item), { sets: item.planned }), item.ex, sess.id, sess.date), aim = c.targets[Math.min(i, c.targets.length - 1)];
@@ -437,17 +473,14 @@
       return w > 0 ? { kind: "heavy", title: "Heavy for " + lo + " to " + slot.reps[1] + " reps", detail: "You got " + s.r + ". Try " + eachText(w, ex) + " " + next + ".", w } : null;
     }
     if (s.r + s.rir > 20) return null;
-    const all = ratedSets(state, sess.date, { sid: sess.id, t: s.t }), lv = level(all, item.ex), bands = P().guide.bands || {}, band = bands[g.fam] || bands.default;
+    const all = ratedSets(state, sess.date, { sid: sess.id, t: s.t }), lv = level(all, item.ex), band = bandOf(g);
     if (!lv || !band) return null;
     // Two earlier sessions at about this level: it is his.
-    const mine = all[item.ex] || [], days = {};
-    mine.filter((x) => x.sid !== sess.id).forEach((x) => (days[x.sid] = Math.max(days[x.sid] || 0, score(x))));
-    if (Object.values(days).filter((v) => Math.abs(v - score(s)) <= 0.1 * score(s) + 1e-9).length >= 2) return null;
+    const mine = all[item.ex] || [];
+    if (settled(mine, s, [sess.id])) return null;
     const ratio = score(s) / (g.std * lv.v);
     if (s.rir >= 4 && s.r >= lo && ratio < band.easy) {
-      const est = estimate(state, item.ex, lo, left, sess.date, all), own = mine.filter((x) => x.rir != null && x.rir < 4).map(score);
-      let w = Math.max(est ? est.w : 0, stepFrom(state, item.ex, s.w, 1));
-      if (own.length) w = Math.min(w, fitDown(state, item.ex, Math.max.apply(null, own) / perRep(lo, left)));
+      const w = lightPoint(state, item.ex, s, lo, left, sess.date, all, mine);
       return w > s.w ? { kind: "easy", title: "Light for you", detail: "You had 4 or more left, and your other lifts point to about " + eachText(w, ex) + ". Try that " + next + ".", w } : null;
     }
     // A weight the app chose itself is never called too strong for him, nor too light when he kept the reserve it asked for.
@@ -461,6 +494,17 @@
     const ok = (n) => (n && (!kinds || kinds.indexOf(n.kind) >= 0) ? n : null), item = sess.items[at], me = item && item.sets[i];
     const note = ok(rawNote(state, sess, at, i));
     return note && !item.sets.some((s, j) => j !== i && s && s.t && (s.t < me.t || (s.t === me.t && j < i)) && ok(rawNote(state, sess, at, j))) ? note : null;
+  }
+  /* He did this set at another weight than the card's opening line names, so that line no longer fits. Easy and lighter:
+     up to the card's weight. Otherwise his weight stands. own marks a weight the app did not suggest. */
+  function ownWeight(state, sess, at, i, slot) {
+    const item = sess.items[at], s = item.sets[i], ex = P().exercises[item.ex];
+    if (!(s.w > 0) || bodyLift(item.ex)) return null;
+    const c = coach(state, sess.key, Object.assign({}, slot, { sets: item.planned }), item.ex, sess.id, sess.date), card = c.targets[Math.min(i, c.targets.length - 1)];
+    if (!card || card.w == null || Math.abs(card.w - s.w) < 1e-9) return null;
+    if (s.w < card.w && s.rir >= 4) return { kind: "up", title: "Go up to " + eachText(card.w, ex), detail: "You had 4 or more left.", w: card.w };
+    const told = suggested(state, sess, at, i) === s.w;
+    return { kind: "same", title: eachText(s.w, ex) + " today", detail: (told ? "" : "You chose this for set " + (i + 1) + ". ") + "Change it any time.", w: s.w, own: !told };
   }
   /*
     What to say and what to put in the box after the latest set of a lift: { kind, title, detail, w, lo, hi, aim, last } or
@@ -477,7 +521,7 @@
     if (slot.reps === "max" || !slot.rir) return null;
     const lo = slot.reps[0], hi = slot.reps[1], left = slot.rir[1], out = (o) => { if (!o) return null; const w = o.w == null ? s.w : o.w; return Object.assign({ lo, hi, last, aim: w === s.w ? null : lo }, o, { w }); };
     const first = P().guide && !last && s.w > 0 && ex.equip !== "body" && ex.equip !== "band" && !ex.noLoad && !history(state, item.ex, null, sess.id).length;
-    if (!first) return out(looksOff(state, sess, at, i));
+    if (!first) return out(looksOff(state, sess, at, i) || (last ? null : ownWeight(state, sess, at, i, slot)));
     const fit = nearest(state, item.ex, score(s) / perRep(lo, left), Infinity);
     if (s.r >= lo && s.rir >= 4) {
       const one = stepFrom(state, item.ex, s.w, 1), w = Math.min(stepFrom(state, item.ex, one, 1), Math.max(one, fit)), note = looksOff(state, sess, at, i, ["easy"]);
@@ -496,11 +540,20 @@
 
   /* ---- progress ---- */
   const e1rm = (w, r) => (w > 0 ? w * (1 + r / 30) : r);
+  /* One score for progress and for suggested weights: the reps he had left count. A body weight lift scores its reps, and any
+     added weight puts it above every set without it, so adding weight always reads as progress. */
+  const bodyLift = (exId) => { const ex = P().exercises[exId]; return !!ex && (ex.equip === "body" || ex.equip === "band"); };
+  const progressScore = (exId, s) => (bodyLift(exId) ? s.r + (s.rir || 0) + 30 * (s.w || 0) : s.w > 0 ? score(s) : s.r + (s.rir || 0));
+  /* The set a session is judged by: the best of those that made the rep range the plan gave that day. A set too heavy to
+     make the range says little, so it counts only when no set made it. h = { session, sets }. */
+  function judged(exId, h) {
+    const range = rangeThen(h, exId), made = range && range !== "max" ? h.sets.filter((s) => s.r >= range[0]) : [];
+    return (made.length ? made : h.sets).reduce((a, s) => (progressScore(exId, s) > progressScore(exId, a) ? s : a));
+  }
   function series(state, exId) {
     return history(state, exId).filter((h) => h.item.kind !== "prep").reverse().map((h) => {
-      let best = h.sets[0];
-      for (const s of h.sets) if (e1rm(s.w || 0, s.r) > e1rm(best.w || 0, best.r)) best = s;
-      return { date: h.session.date, key: h.session.key, w: best.w || 0, r: best.r, e1: e1rm(best.w || 0, best.r), sets: h.sets, part: !!h.item.skip, easy: !!h.session.easy, total: h.sets.reduce((a, s) => a + s.r, 0) };
+      const best = judged(exId, h);
+      return { date: h.session.date, key: h.session.key, w: best.w || 0, r: best.r, rir: best.rir == null ? null : best.rir, e1: progressScore(exId, best), sets: h.sets, part: !!h.item.skip, easy: !!h.session.easy, open: !h.session.end && !h.session.endWas, total: h.sets.reduce((a, s) => a + s.r, 0) };
     });
   }
   function exercisesDone(state) {
@@ -508,22 +561,74 @@
     for (const s of sessionsSorted(state)) for (const it of s.items || []) if (it.kind !== "prep" && doneSets(it).length && P().exercises[it.ex]) seen[it.ex] = (seen[it.ex] || 0) + 1;
     return Object.keys(seen).sort((a, b) => P().exercises[a].name.localeCompare(P().exercises[b].name));
   }
-  /* A lift counts as stalled when its best set hasn't improved over its last three sessions. */
+  /* How b went against a, two entries of series(): 1 up, 0 level, -1 down, or null when the log can't say. A set with no
+     reserve given is not compared with one that has it. A best set with 4 or more left only shows the least he can do, so
+     it is never called level or down. Down needs a real fall: more than 5 per cent, and never with more weight, or the
+     same weight for as many reps. Doing what the card asked must never read as a fall. */
+  function against(a, b) {
+    if ((a.rir == null) !== (b.rir == null)) return null;
+    const d = b.e1 - a.e1;
+    if (d > 0.01) return 1;
+    if (b.rir >= 4) return null;
+    return b.w > a.w || (b.w === a.w && b.r >= a.r) || d >= -0.05 * a.e1 ? 0 : -1;
+  }
+  /* More weight, more reps in the best set, or more reps in all at that weight: not standing still, whatever the score says. */
+  const gained = (a, b) => b.w > a.w || (b.w === a.w && (b.r > a.r || b.total > a.total));
+  /* Where a lift is heading: { dir, from, to, n }, comparing his last full session with his first on the same kind of day.
+     Easy, part-done and top-up sessions are left out, and so is one he hasn't finished yet. dir is null when there is nothing fair to compare. */
+  function trend(state, exId) {
+    const full = series(state, exId).filter((x) => x.key !== "topup" && !x.part && !x.easy && !x.open), to = full[full.length - 1];
+    if (!to) return { dir: null, from: null, to: null, n: 0 };
+    const same = full.filter((x) => x.key === to.key), from = same.find((x) => x !== to && against(x, to) != null) || null;
+    return { dir: from ? against(from, to) : null, from, to, n: same.length };
+  }
+  /* A lift counts as stalled when its best set hasn't improved over its last three sessions on one kind of day: Fridays with
+     Fridays, Sundays with Sundays. */
   function stalled(state) {
     const out = [];
     for (const exId of exercisesDone(state)) {
-      const s = series(state, exId).filter((x) => x.key !== "topup" && !x.part && !x.easy);
-      if (s.length < 3) continue;
-      const a = s.slice(-3);
-      if (a[2].e1 <= a[1].e1 && a[1].e1 <= a[0].e1) out.push({ ex: exId, name: P().exercises[exId].name, from: a[0], to: a[2] });
+      if (P().exercises[exId].noLoad) continue; // it is meant to stay where it is and get slower
+      const all = series(state, exId).filter((x) => x.key !== "topup" && !x.part && !x.easy && !x.open), still = (v) => v === 0 || v === -1;
+      for (const key of Array.from(new Set(all.map((x) => x.key))).reverse()) {
+        const a = all.filter((x) => x.key === key).slice(-3);
+        if (a.length === 3 && still(against(a[1], a[2])) && still(against(a[0], a[1])) && !gained(a[1], a[2]) && !gained(a[0], a[1])) { out.push({ ex: exId, name: P().exercises[exId].name, key, from: a[0], to: a[2] }); break; }
+      }
     }
     return out;
   }
-  function muscleSets(state, mon) {
+  /* Sets on a session's own lifts. The warm-up is not one. This is the only set count the app shows. */
+  const workSets = (sess) => (sess.items || []).reduce((a, it) => a + (it.kind === "prep" ? 0 : doneSets(it).length), 0);
+  /* Is set i of a lift the best he has done? Older sets, and earlier ones today, with fewer reps left counted against it.
+     Never for the same weight and reps again, and never the first time he does the lift. */
+  function newBest(state, sess, at, i) {
+    const item = sess.items[at], s = item.sets[i];
+    if (!s || !s.t || !(s.r > 0) || item.kind === "prep") return false;
+    const before = [].concat.apply([], history(state, item.ex, null, sess.id).map((h) => h.sets));
+    if (!before.length) return false;
+    const old = before.concat(item.sets.filter((x, j) => j !== i && x && x.t && x.r > 0 && (x.t < s.t || (x.t === s.t && j < i))));
+    const plain = (x) => ({ w: x.w, r: x.r }), beats = (x) => (x.rir == null || s.rir == null ? progressScore(item.ex, plain(s)) > progressScore(item.ex, plain(x)) + 0.001 : progressScore(item.ex, s) > progressScore(item.ex, x) + 0.001);
+    return old.every((x) => beats(x) && !((x.w || 0) >= (s.w || 0) && x.r >= s.r));
+  }
+  /* A finished session, lift by lift, for its summary: [{ ex, at, sets, skip, last: { date, sets } or null, best, up }]. last is
+     what the lift card called last time, and up says today beat it on the same kind of day. best is his best set today if it beat everything before. */
+  function review(state, sess) {
+    return (sess.items || []).map((it, at) => {
+      if (it.kind === "prep") return null;
+      const sets = doneSets(it), h = history(state, it.ex, null, sess.id), full = h.filter((x) => !x.session.easy), from = full.length ? full : h;
+      const last = from.find((x) => x.session.key === sess.key) || from[0] || null;
+      let best = null;
+      it.sets.forEach((s, i) => { if (newBest(state, sess, at, i)) best = s; });
+      const entry = (x) => { const b = judged(it.ex, x); return { w: b.w || 0, r: b.r, rir: b.rir == null ? null : b.rir, e1: progressScore(it.ex, b) }; };
+      const up = !!last && last.session.key === sess.key && sets.length > 0 && against(entry(last), entry({ session: sess, sets })) === 1;
+      return { ex: it.ex, at, sets, up, skip: !!it.skip, last: last ? { date: last.session.date, key: last.session.key, sets: last.sets } : null, best };
+    }).filter(Boolean);
+  }
+  /* Hard sets per muscle in a week. which: "gym" leaves out the optional top-ups, "extra" counts only them. */
+  function muscleSets(state, mon, which) {
     const end = U.addDays(mon, 6), t = {};
     P().muscles.forEach((m) => (t[m] = 0));
     for (const s of sessionsSorted(state)) {
-      if (s.date < mon || s.date > end) continue;
+      if (s.date < mon || s.date > end || (which === "gym" && s.key === "topup") || (which === "extra" && s.key !== "topup")) continue;
       for (const it of s.items || []) {
         const ex = P().exercises[it.ex], n = doneSets(it).length;
         if (!ex || !n || it.kind === "prep") continue;
@@ -533,13 +638,14 @@
     }
     return t;
   }
+  /* The gym sessions' sets per muscle. The top-ups are optional, so they are never owed. */
   function plannedMuscleSets(date, o) {
     const t = {};
     P().muscles.forEach((m) => (t[m] = 0));
     const mon = U.monday(date);
     for (let i = 0; i < 7; i++) {
       const d = U.addDays(mon, i), k = sessionKeyFor(d);
-      if (!k) continue;
+      if (!k || k === "topup") continue;
       for (const sl of build(k, d, o).slots) {
         if (sl.kind === "prep") continue;
         const ex = P().exercises[sl.ex];
@@ -576,17 +682,24 @@
   /* What the plan's table says about the last two finished weeks. */
   function scaleVerdict(state, date) {
     const rules = P().scale;
-    const thisMon = U.monday(date);
+    const thisMon = U.monday(date), all = weeks(state);
+    // On a Sunday the week counts once it has its 3 weigh-ins or he has stood on the scale that day.
+    const weekOver = U.dow(date) === 0 && (!!weightOn(state, date) || all.some((w) => w.mon === thisMon && w.n >= 3));
     // The first full week from the date the plan names is the starting point. Earlier weeks are shown but never judged.
     const base = U.dow(rules.judgedFrom) === 1 ? rules.judgedFrom : U.addDays(U.monday(rules.judgedFrom), 7);
     const first = U.addDays(base, 20); // the Sunday that ends the third week: the first two weekly changes there can be
-    const done = weeks(state).filter((w) => w.mon < thisMon || U.dow(date) === 0).map((w) => (w.mon <= base ? Object.assign({}, w, { change: null }) : w));
+    const done = all.filter((w) => w.mon < thisMon || weekOver).map((w) => (w.mon <= base ? Object.assign({}, w, { change: null }) : w));
     const lastTwo = done.slice(-2);
     const when1 = "Your first verdict can come on " + U.nice(first);
     if (date < rules.judgedFrom) return { kind: "wait", text: rules.before + " " + when1 + ".", weeks: lastTwo };
-    if (date < first) return { kind: "need", text: when1 + ". It needs 3 or more weigh-ins in each week from " + U.short(base) + ". Until then, your weekly averages are here to read, not to act on.", weeks: lastTwo };
-    if (lastTwo.length < 2 || lastTwo[0].change == null || lastTwo[1].change == null || done.slice(-3).some((w) => w.n < 3)) {
-      return { kind: "need", text: "Weigh in most mornings. The plan needs three weeks in a row, with 3 or more weigh-ins in each, before it judges the trend.", weeks: lastTwo };
+    // Full weeks in a row up to now, from the first one that counts.
+    let have = 0;
+    for (let i = done.length - 1; i >= 0 && done[i].mon >= base && done[i].n >= 3 && (i === done.length - 1 ? U.daysBetween(done[i].mon, thisMon) <= 7 : U.daysBetween(done[i].mon, done[i + 1].mon) === 7); i--) have++;
+    const over = Math.floor(U.daysBetween(base, weekOver ? U.addDays(date, 1) : thisMon) / 7);
+    if (date < first && have >= over) return { kind: "need", text: when1 + ". It needs 3 or more weigh-ins in each week from " + U.short(base) + ". Until then, your weekly averages are here to read, not to act on.", weeks: lastTwo };
+    if (lastTwo.length < 2 || lastTwo[0].change == null || lastTwo[1].change == null || done.slice(-3).some((w) => w.n < 3) || have < 3 || date < first) {
+      const more = Math.max(1, 3 - have), one = more === 1;
+      return { kind: "need", text: (one ? "One more week" : more === 2 ? "Two more weeks" : "Three weeks in a row") + " with 3 or more weigh-ins" + (one ? "" : " in each") + " and you get a verdict.", more, weeks: lastTwo };
     }
     const d1 = -lastTwo[1].change, d2 = -lastTwo[0].change;
     const up = (d) => d <= -0.1 + 1e-9; // less than 0.1 kg either way is holding
@@ -625,6 +738,6 @@
     return { weeks: wk, waist: ws, stalled: stalled(state) };
   }
 
-  G.RCE = { phaseOn, rirRange, rirText, setCount, sessionKeyFor, foodOn, nextGym, build, sessionsSorted, doneSets, history, incFor, stepFrom, fitDown, coach, estimate, looksOff, nextSet, e1rm, series, exercisesDone, stalled,
+  G.RCE = { phaseOn, rirRange, rirText, setCount, sessionKeyFor, foodOn, nextGym, build, sessionsSorted, doneSets, history, incFor, stepFrom, fitDown, coach, estimate, looksOff, nextSet, e1rm, progressScore, against, trend, series, exercisesDone, workSets, newBest, review, stalled,
     muscleSets, plannedMuscleSets, weightOn, sevenDay, weeks, waistSeries, scaleVerdict, goalCountdown, isCheckIn, checkInSummary, when };
 })();

@@ -56,4 +56,5 @@ Tests check the personal plan's numbers, so they live with it in OneDrive (`Apps
 
 Exercise data by [RepDB](https://repdb.co) (free tier, used in-app with this credit, as its licence asks).
 
-Typeface: Barlow and Barlow Condensed, SIL Open Font License 1.1.
+Typefaces, all under the SIL Open Font License 1.1 (its text and the copyright lines are in `fonts/OFL.txt`), from the @fontsource packages: Barlow, Barlow Condensed, Fira Sans, Jost,
+Baloo 2, Caprasimo, Caveat Brush, Big Shoulders Display, Squada One and Anton.

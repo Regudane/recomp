@@ -1,0 +1,343 @@
+/* Recomp 0.4.0: the ten themes. Placard is tokens.css itself, with no block here.
+   Values only. Set with data-theme on the html tag. Copied in by script: never edit it here.
+   Every face is under the SIL Open Font Licence, Latin only, from the @fontsource packages. */
+@font-face { font-family: "Fira Sans"; font-weight: 400; font-display: swap; src: url("../fonts/fira-sans-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Fira Sans"; font-weight: 600; font-display: swap; src: url("../fonts/fira-sans-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Fira Sans"; font-weight: 700; font-display: swap; src: url("../fonts/fira-sans-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Jost"; font-weight: 400; font-display: swap; src: url("../fonts/jost-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Jost"; font-weight: 600; font-display: swap; src: url("../fonts/jost-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Jost"; font-weight: 700; font-display: swap; src: url("../fonts/jost-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Baloo 2"; font-weight: 400 800; font-display: swap; src: url("../fonts/baloo-2-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Caprasimo"; font-weight: 400 800; font-display: swap; src: url("../fonts/caprasimo-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Caveat Brush"; font-weight: 400 800; font-display: swap; src: url("../fonts/caveat-brush-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Big Shoulders"; font-weight: 400 800; font-display: swap; src: url("../fonts/big-shoulders-display-latin-800-normal.woff2") format("woff2"); }
+@font-face { font-family: "Squada One"; font-weight: 400 800; font-display: swap; src: url("../fonts/squada-one-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Anton"; font-weight: 400 800; font-display: swap; src: url("../fonts/anton-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Sun signs"; font-weight: 400 800; font-display: swap; size-adjust: 150%; unicode-range: U+2B, U+D7, U+2212; src: url("../fonts/fira-sans-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Latte minus"; font-weight: 400 800; font-display: swap; size-adjust: 115%; unicode-range: U+2212; src: url("../fonts/fira-sans-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Iron numbers"; font-weight: 400 800; font-display: swap; size-adjust: 76%; unicode-range: U+30-39; src: url("../fonts/anton-latin-400-normal.woff2") format("woff2"); }
+
+/* Night shift */
+[data-theme="night-shift"] {
+  color-scheme: dark;
+  --ink: #F3F5F6;
+  --soft: #B9C1C8;
+  --ground: #0E1114;
+  --panel: #1C2126;
+  --field: #0E1114;
+  --accent: #FF8A1F;
+  --on-accent: #14110D;
+  --warn: #FF8FB3;
+  --chosen: #F3F5F6;
+  --on-chosen: #14171A;
+  --strip: #2B323A;
+  --on-strip: #F3F5F6;
+  --strip-soft: #B9C1C8;
+  --rule: #39414A;
+  --edge: #8A949E;
+  --phase-past: #828C96;
+  --sky: #CFE3EE;
+  --focus: #8FC1FF;
+  --pic-filter: brightness(.86);
+  --drain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='12'%3E%3Cpath d='M0 0h7l6 6-6 6H0l6-6z' fill='%2314110D'/%3E%3C/svg%3E");
+  --drain-h: 12px;
+}
+
+/* Scoreboard */
+[data-theme="scoreboard"] {
+  color-scheme: dark;
+  --ink: #FFFFFF;
+  --soft: #C4D9EA;
+  --ground: #0F3F66;
+  --panel: #0A2E4C;
+  --field: #071F35;
+  --accent: #FFFFFF;
+  --on-accent: #0A2E4C;
+  --warn: #FFB3A1;
+  --chosen: #7CC0EE;
+  --on-chosen: #06223A;
+  --strip: #071F35;
+  --on-strip: #FFFFFF;
+  --strip-soft: #C4D9EA;
+  --rule: #2C5F88;
+  --edge: #7FAFD3;
+  --phase-now: #FFFFFF;
+  --phase-past: #6393B8;
+  --sky: #DAF1FD;
+  --focus: #FFD84D;
+  --pic-filter: brightness(.84);
+  --drain: radial-gradient(circle at 5px 5px, #0A2E4C 3.2px, transparent 3.8px);
+  --drain-size: 10px 10px;
+  --drain-h: 20px;
+  --cond: "Big Shoulders", "Barlow Condensed", sans-serif;
+  --t-num: 42px;
+  --t-clock: 122px;
+  --t-clock-s: 76px;
+  --r-mark: 2px;
+  --r-ctl: 4px;
+  --r-panel: 4px;
+  --r-sheet: 6px;
+  --r-step: 4px;
+}
+
+/* Chalk */
+[data-theme="chalk"] {
+  color-scheme: dark;
+  --ink: #F4F3EC;
+  --soft: #CDD8D1;
+  --ground: #22332D;
+  --panel: #2C4038;
+  --field: #1B2923;
+  --accent: #F7B3C2;
+  --on-accent: #1B2923;
+  --warn: #FFD966;
+  --chosen: #F4F3EC;
+  --on-chosen: #22332D;
+  --strip: #1B2923;
+  --on-strip: #F4F3EC;
+  --strip-soft: #CDD8D1;
+  --rule: #4C6358;
+  --edge: #9DB0A6;
+  --phase-past: #7A9083;
+  --sky: #DAF1FD;
+  --focus: #8FC1FF;
+  --pic-filter: grayscale(1) contrast(1.12) brightness(.83);
+  --drain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='46' height='16'%3E%3Cpath d='M6 2l-1 12M14 2l-1 12M22 2l-1 12M30 2l-1 12M1 12L36 4' stroke='%231B2923' stroke-width='2.6' stroke-linecap='round' fill='none'/%3E%3C/svg%3E");
+  --drain-h: 16px;
+  --cond: "Caveat Brush", "Barlow Condensed", sans-serif;
+  --t-title: 30px;
+  --t-num: 42px;
+  --t-clock: 122px;
+  --t-clock-s: 76px;
+  --clock-gap: 0px;
+  --r-mark: 3px;
+  --r-ctl: 10px;
+  --r-panel: 14px;
+  --r-sheet: 18px;
+}
+
+/* Iron */
+[data-theme="iron"] {
+  color-scheme: dark;
+  --ink: #F1F2F3;
+  --soft: #D6D9DC;
+  --ground: #44474C;
+  --panel: #292B2E;
+  --field: #17181A;
+  --accent: #49C774;
+  --on-accent: #0E1A12;
+  --warn: #FF9D8A;
+  --chosen: #BFC4CA;
+  --on-chosen: #17181A;
+  --strip: #0F1011;
+  --on-strip: #ECEDEE;
+  --strip-soft: #BDC0C4;
+  --rule: #5D6167;
+  --edge: #A3A7AD;
+  --phase-now: #F1F2F3;
+  --phase-past: #81868D;
+  --sky: #D5D9DD;
+  --focus: #8FC1FF;
+  --pic-filter: saturate(.5) brightness(.86);
+  --ground-art: repeating-linear-gradient(45deg, rgba(0,0,0,.10) 0 1px, transparent 1px 5px), repeating-linear-gradient(-45deg, rgba(0,0,0,.10) 0 1px, transparent 1px 5px);
+  --drain: repeating-linear-gradient(45deg, #0E1A12 0 1.6px, transparent 1.6px 5px), repeating-linear-gradient(-45deg, #0E1A12 0 1.6px, transparent 1.6px 5px);
+  --drain-h: 14px;
+  --cond: "Iron numbers", "Squada One", "Barlow Condensed", sans-serif;
+  --t-clock: 114px;
+  --t-clock-s: 72px;
+  --clock-gap: 0px;
+  --r-mark: 2px;
+  --r-ctl: 22px;
+  --r-panel: 6px;
+  --r-sheet: 8px;
+  --r-step: 22px;
+}
+
+/* Logbook */
+[data-theme="logbook"] {
+  color-scheme: light;
+  --ink: #17233D;
+  --soft: #44536F;
+  --ground: #E9F0F6;
+  --panel: #FAFCFE;
+  --field: #FFFFFF;
+  --accent: #1B4FB8;
+  --on-accent: #FFFFFF;
+  --warn: #B3261E;
+  --chosen: #17233D;
+  --on-chosen: #FFFFFF;
+  --strip: #D3E1F0;
+  --on-strip: #17233D;
+  --strip-soft: #44536F;
+  --rule: #A9BDD3;
+  --edge: #6E829C;
+  --sky: #DAF1FD;
+  --ground-art: linear-gradient(90deg, transparent 6px, #7FA3CC 6px 7px, transparent 7px 9px, #7FA3CC 9px 10px, transparent 10px), repeating-linear-gradient(#DCE7F1 0 1px, transparent 1px 20px), repeating-linear-gradient(90deg, #DCE7F1 0 1px, transparent 1px 20px);
+  --drain: repeating-linear-gradient(transparent 0 4px, rgba(255,255,255,.9) 4px 5.5px);
+  --drain-h: 17px;
+  --cond: "Fira Sans", system-ui, sans-serif;
+  --text: "Fira Sans", system-ui, sans-serif;
+  --t-title: 26px;
+  --t-head: 20px;
+  --t-num: 34px;
+  --t-set: 16px;
+  --t-clock: 105px;
+  --t-clock-s: 62px;
+  --clock-gap: -3px;
+  --r-mark: 0px;
+  --r-ctl: 3px;
+  --r-panel: 2px;
+  --r-sheet: 4px;
+  --r-step: 3px;
+  --out: 1.5px solid var(--ink);
+  --thin: 1px solid var(--rule);
+}
+
+/* Ocean pool */
+[data-theme="ocean-pool"] {
+  color-scheme: light;
+  --ink: #05303B;
+  --soft: #1C444D;
+  --ground: #BFE4E6;
+  --panel: #F4FBFA;
+  --field: #FFFFFF;
+  --accent: #007787;
+  --on-accent: #FFFFFF;
+  --warn: #B4281C;
+  --chosen: #6B5B45;
+  --on-chosen: #FFFFFF;
+  --strip: #D6EFEE;
+  --on-strip: #05303B;
+  --strip-soft: #1C444D;
+  --rule: #9CC7CA;
+  --edge: #4F8790;
+  --phase-now: #05303B;
+  --sky: #DAF1FD;
+  --drain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='34' height='14'%3E%3Crect x='1' y='2' width='14' height='10' rx='5' fill='%23fff'/%3E%3Crect x='18' y='2' width='14' height='10' rx='5' fill='none' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E");
+  --drain-h: 14px;
+  --cond: "Jost", system-ui, sans-serif;
+  --text: "Jost", system-ui, sans-serif;
+  --t-title: 26px;
+  --t-head: 21px;
+  --t-num: 31px;
+  --t-lead: 16px;
+  --t-set: 16px;
+  --t-clock: 94px;
+  --t-clock-s: 56px;
+  --clock-gap: -2px;
+  --r-mark: 7px;
+  --r-ctl: 22px;
+  --r-panel: 20px;
+  --r-sheet: 26px;
+  --r-step: 22px;
+}
+
+/* Bali */
+[data-theme="bali"] {
+  color-scheme: light;
+  --ink: #1E3014;
+  --soft: #35462A;
+  --ground: #CFE0B4;
+  --panel: #F8FAEE;
+  --field: #FFFFFF;
+  --accent: #A31483;
+  --on-accent: #FFFFFF;
+  --warn: #B02A12;
+  --chosen: #1E3014;
+  --on-chosen: #F8FAEE;
+  --strip: #1E3014;
+  --on-strip: #F8FAEE;
+  --strip-soft: #CFE0B4;
+  --rule: #B4C897;
+  --edge: #6B7F55;
+  --sky: #DAF1FD;
+  --drain: repeating-conic-gradient(#FFFFFF 0 25%, #1E3014 0 50%);
+  --drain-size: 14px 14px;
+  --drain-h: 14px;
+  --cond: "Baloo 2", "Barlow Condensed", sans-serif;
+  --t-title: 27px;
+  --t-num: 38px;
+  --t-clock: 100px;
+  --t-clock-s: 62px;
+  --clock-gap: -1px;
+  --r-mark: 6px;
+  --r-ctl: 14px;
+  --r-panel: 22px 6px 22px 6px;
+  --r-sheet: 26px;
+  --r-step: 14px;
+}
+
+/* Latte */
+[data-theme="latte"] {
+  color-scheme: light;
+  --ink: #2C170B;
+  --soft: #4A3222;
+  --ground: #E0C3A2;
+  --panel: #FBF4EA;
+  --field: #FFFFFF;
+  --accent: #E8862A;
+  --on-accent: #2C170B;
+  --warn: #980A44;
+  --chosen: #2C170B;
+  --on-chosen: #FBF4EA;
+  --strip: #2C170B;
+  --on-strip: #FBF4EA;
+  --strip-soft: #E3CDB4;
+  --rule: #CDAF8C;
+  --edge: #94714F;
+  --sky: #DAF1FD;
+  --pic-filter: sepia(.22);
+  --drain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='16'%3E%3Cpath d='M0 15C2 6 8 2 11 1c3 1 9 5 11 14' fill='none' stroke='%23FFF4E2' stroke-width='3'/%3E%3Cpath d='M6 16c1-4 3-6 5-7 2 1 4 3 5 7' fill='%23FFF4E2'/%3E%3C/svg%3E");
+  --drain-h: 16px;
+  --cond: "Latte minus", "Caprasimo", Georgia, serif;
+  --t-title: 24px;
+  --t-head: 20px;
+  --t-num: 30px;
+  --t-lead: 17px;
+  --t-set: 16px;
+  --t-clock: 98px;
+  --t-clock-s: 56px;
+  --clock-gap: -1px;
+  --r-mark: 7px;
+  --r-ctl: 16px;
+  --r-panel: 18px;
+  --r-sheet: 24px;
+  --r-step: 16px;
+}
+
+/* Full sun */
+[data-theme="full-sun"] {
+  color-scheme: light;
+  --ink: #000000;
+  --soft: #333333;
+  --ground: #E2E2E2;
+  --panel: #FFFFFF;
+  --field: #FFFFFF;
+  --accent: #000000;
+  --on-accent: #FFFFFF;
+  --warn: #C00000;
+  --chosen: #5A5A5A;
+  --on-chosen: #FFFFFF;
+  --strip: #C4C4C4;
+  --on-strip: #000000;
+  --strip-soft: #333333;
+  --rule: #A8A8A8;
+  --edge: #666666;
+  --phase-now: #000000;
+  --sky: #FFFFFF;
+  --pic-filter: grayscale(1) contrast(1.35) brightness(1.06);
+  --drain: repeating-linear-gradient(90deg, #FFFFFF 0 3px, transparent 3px 7px);
+  --drain-h: 16px;
+  --cond: "Sun signs", "Anton", "Barlow Condensed", sans-serif;
+  --t-num: 38px;
+  --t-clock: 110px;
+  --t-clock-s: 66px;
+  --clock-gap: 1px;
+  --r-mark: 0px;
+  --r-ctl: 0px;
+  --r-panel: 0px;
+  --r-sheet: 0px;
+  --r-step: 0px;
+  --out: 2.5px solid var(--ink);
+  --thin: 2px solid var(--rule);
+}

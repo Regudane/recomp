@@ -45,28 +45,44 @@
       try { html = !ready ? (App.setup ? App.setup() : "") : views[App.tab] ? views[App.tab]() : ""; }
       catch (e) { console.error(e); html = '<div class="flag">This screen hit a problem: ' + U.esc(e.message) + ". Your log is safe. Close and reopen the app, and tell Claude what you tapped.</div>"; }
       el.innerHTML = html;
+      el.classList.toggle("lift", !!el.querySelector(".lift-top"));
       document.getElementById("tabs").innerHTML = !ready ? "" : TABS.map((t) => '<button type="button" class="tab" data-act="tab" data-tab="' + t[0] + '"' + (App.tab === t[0] ? ' aria-current="page"' : "") + "><span>" + icon(t[0]) + "<span>" + t[1] + "</span></span></button>").join("");
-      after.forEach((f) => { try { f(el); } catch (e) { console.error(e); } });
+      App.filled(el);
     },
+    /* Runs what every newly drawn piece of screen needs (pictures and clips from the phone's own store). */
+    filled(root) { after.forEach((f) => { try { f(root); } catch (e) { console.error(e); } }); },
+    has: (name) => !!acts[name],
     go(tab, keep) {
+      const t = document.getElementById("toast"); if (tab !== App.tab && t.classList.contains("undo")) App.toastOff(); // it would sit over the next screen's top buttons
       App.tab = tab;
       S.change((s) => { s.ui.tab = tab; }, { local: true, quiet: true });
       if (!keep) window.scrollTo(0, 0);
       App.render();
     },
-    sheet(html) {
+    /* foot: buttons that stay at the bottom of a long sheet. */
+    sheet(html, foot) {
       const host = document.getElementById("sheet");
-      host.innerHTML = '<div class="veil" data-act="veil"><div class="sheet" role="dialog" aria-modal="true">' + html + "</div></div>";
-      after.forEach((f) => { try { f(host); } catch (e) { console.error(e); } });
+      host.innerHTML = '<div class="veil" data-act="veil"><div class="sheet' + (foot ? " tall" : "") + '" role="dialog" aria-modal="true">' + html + (foot ? '<div class="foot">' + foot + "</div>" : "") + "</div></div>";
+      App.filled(host);
     },
-    closeSheet() { document.getElementById("sheet").innerHTML = ""; },
+    /* A box he is still typing in is read before the sheet goes. */
+    closeSheet() { const a = document.activeElement; if (a && a.blur && a.closest && a.closest("#sheet")) a.blur(); document.getElementById("sheet").innerHTML = ""; if (App.stale) { App.stale = false; App.render(); } },
+    stale: false, // something changed in a sheet that the screen behind it shows
     sheetOpen: () => !!document.getElementById("sheet").firstChild,
     toast(msg, ms) {
       const t = document.getElementById("toast");
-      t.textContent = msg; t.hidden = false;
+      t.classList.remove("undo"); t.textContent = msg; t.hidden = false;
       clearTimeout(App._tt);
       App._tt = setTimeout(() => { t.hidden = true; }, ms || 2600);
     },
+    /* After a set: what was logged, with Undo beside it. It covers the top line only. */
+    toastUndo(msg, d) {
+      App.toast(msg, 5000);
+      const t = document.getElementById("toast");
+      t.classList.add("undo");
+      t.innerHTML = "<span>" + U.esc(msg) + '</span><button type="button" class="btn" data-act="undoLast" data-sid="' + U.esc(d.sid) + '" data-at="' + d.at + '" data-t="' + d.t + '">Undo</button>';
+    },
+    toastOff() { clearTimeout(App._tt); document.getElementById("toast").hidden = true; },
     /* Reads every named field inside a container: <input name="waist"> -> { waist: "84" } */
     fields(root) {
       const out = {};
@@ -80,16 +96,38 @@
     numOf(v) { const n = parseFloat(String(v == null ? "" : v).replace(",", ".")); return isFinite(n) ? n : null; },
   };
 
+  /*
+    A button tapped twice. The first tap often puts another button under his finger (Done after Done, Next lift, Undo set,
+    Swap, a sheet closing), and the second tap is not meant for that one. So for a second after a tap, nothing new in the
+    same place answers, unless he has typed or tapped elsewhere since. The same button still does (plus and minus, +30,
+    Next lift past finished lifts), but Done never logs twice.
+  */
+  let last = null;
+  function secondTap(e, el, name) {
+    if (e.isTrusted === false) return false; // the app's own click, not his. Nothing else is let off: phones differ in what they say about a tap
+    const r = el.getBoundingClientRect(), p = last, near = 24;
+    const on = (e.clientX || e.clientY) && e.clientX >= r.left - near && e.clientX <= r.right + near && e.clientY >= r.top - near && e.clientY <= r.bottom + near;
+    const x = on ? e.clientX : (r.left + r.right) / 2, y = on ? e.clientY : (r.top + r.bottom) / 2; // a key press may not say where: take the middle of the button. A finger can be reported just off its edge
+    if (p && Date.now() - p.t < 1000 && x >= p.l && x <= p.r && y >= p.top && y <= p.b && el !== p.el && (name !== p.name || name === "doneSet")) return true;
+    const veil = name === "veil"; // it is the whole screen, so only where he touched
+    last = { t: Date.now(), el, name, l: veil ? x - 30 : r.left, r: veil ? x + 30 : r.right, top: veil ? y - 30 : r.top, b: veil ? y + 30 : r.bottom };
+    return false;
+  }
+  document.addEventListener("input", () => { last = null; }, true);
   document.addEventListener("click", (e) => {
     const el = e.target.closest("[data-act]");
     if (!el) return;
     const name = el.dataset.act;
+    if (secondTap(e, el, name)) { e.preventDefault(); return; }
     if (name === "veil") { if (e.target === el) { const f = el.querySelector('[data-act="oddFix"]'); if (f) f.click(); else App.closeSheet(); } return; }
     if (name === "tab") { App.go(el.dataset.tab); return; }
     if (name === "closeSheet") { App.closeSheet(); return; }
     const fn = acts[name];
     if (!fn) return;
     e.preventDefault();
+    // On a phone the cursor stays in a number box when he taps a button. Its number is read first, for the set it was typed on.
+    const a = document.activeElement;
+    if (a && a !== el && a.matches && a.matches("#view input[data-chg]") && !el.contains(a)) a.blur();
     try { fn(el, e); } catch (err) { console.error(err); App.toast("That didn't work: " + err.message); }
   });
   document.addEventListener("change", (e) => {

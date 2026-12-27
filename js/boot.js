@@ -3,6 +3,7 @@
   "use strict";
   const U = window.RCU, S = window.RCStore, A = window.RCAuth, App = window.RCApp, T = window.RCTrain, Sync = window.RCSync;
   S.load();
+  window.RCSettings.restoreLook(); window.RCSettings.newPhone();
   App.tab = "train"; // the app always opens on Train: that's what it's for at the gym
 
   const calm = () => { const a = document.activeElement; return !App.sheetOpen() && !(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)); };
@@ -16,14 +17,17 @@
     const r = await A.finish();
     if (r && r.error) note = r.error;
     else if (r && r.ok && !r.quiet) note = "Signed in. Your log now saves to OneDrive.";
-  } catch (e) { note = (e && e.message) || "The sign-in didn't finish. Try again from the Plan tab."; }
+  } catch (e) { note = (e && e.message) || "The sign-in didn't finish. Try again in Settings."; }
 
   if (note && calm()) App.render();
-  if (S.wasDamaged()) App.toast("The log on this phone couldn't be read. The damaged copy is kept. " + (A.signedIn() ? "Looking in OneDrive for your log." : "Sign in on the Plan tab to look for your log in OneDrive."), 9000);
+  if (S.wasDamaged()) App.toast("The log on this phone couldn't be read. The damaged copy is kept. " + (A.signedIn() ? "Looking in OneDrive for your log." : "Sign in, in Settings, to look for your log in OneDrive."), 9000);
   else if (note) App.toast(note, 4500);
 
-  S.sub((st, opts) => { if (opts.merged && calm()) App.render(); });
-  Sync.onChange((what) => { if ((what === "plan" || !window.RC_PLAN || App.tab === "plan") && calm()) App.render(); });
+  // Newer entries or a new plan came in: draw them, or as soon as nothing is open or being typed.
+  let late = false;
+  const draw = () => { if (calm()) { late = false; App.render(); } else late = true; };
+  S.sub((st, opts) => { if (opts.merged) draw(); });
+  Sync.onChange((what) => { if (what === "plan") draw(); else if ((!window.RC_PLAN || App.tab === "plan") && calm()) App.render(); });
 
   /* Back up, and if Microsoft's day-long pass has run out, ask for a new one quietly. Never during a session, with
      something open or being typed, or after he has signed out himself (then there is no user). */
@@ -35,8 +39,11 @@
     asking = true;
     try { await A.silent(mayAsk); } catch (e) {} finally { asking = false; }
   }
-  backUp();
+  /* What's new, once after an update: after the backup, because a quiet sign-in waits while anything is open. */
+  const news = () => { if (!S.wasDamaged()) window.RCSettings.newsOnce(); };
+  backUp().then(news, news);
   if (window.RCPush) window.RCPush.verify();
+
 
   /* A new day: draw the screen again, so that a weight, tick or waist typed now goes under today. Leaving the box first
      saves what was typed last night under last night's date. A sheet that belongs to the old day closes. */
@@ -50,11 +57,11 @@
     day = U.today();
     App.render();
   }
-  setInterval(() => { if (document.visibilityState === "visible") newDay(); }, 1000);
+  setInterval(() => { if (document.visibilityState === "visible") { newDay(); if (late) draw(); } }, 1000);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
     newDay();
-    setTimeout(backUp, 1200);
+    setTimeout(() => backUp().then(news, news), 1200);
   });
 
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
@@ -63,7 +70,7 @@
         New versions apply themselves. The service worker downloads a new version in the background and takes
         over as soon as it has every file. This page then reloads onto it, unless a session is under way or
         something is being typed: then it waits, and reloads when the app is next brought to the front, opened
-        again, or told to from the Plan tab.
+        again, or told to in Settings.
       */
       const had = !!navigator.serviceWorker.controller; // false on the very first visit: nothing to switch from
       const reg = await navigator.serviceWorker.register("sw.js");

@@ -1,6 +1,6 @@
 /*
   The Body tab: morning weight with weekly averages, the daily tick, tape measure, progress photos and DEXA.
-  Also the "Today's jobs" card on the Train tab and the fortnightly check-in.
+  Also the morning weight and "Today's jobs" on Today, and the fortnightly check-in.
 */
 (function () {
   "use strict";
@@ -10,19 +10,28 @@
   const esc = U.esc;
 
   /* Redraw shortly, but never while a number box is in use (that would take the keyboard away). */
-  let rt = null;
+  let rt = null, stale = false;
   function soft() {
     clearTimeout(rt);
+    if (App.sheetOpen()) { stale = true; return; }
     rt = setTimeout(() => {
       const a = document.activeElement;
-      if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !App.sheetOpen()) return soft();
-      if (!App.sheetOpen()) App.render();
+      if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return soft();
+      if (App.sheetOpen()) stale = true; else App.render();
     }, 350);
   }
 
-  /* ---------- a small line chart ---------- */
+  /* A number changed in a sheet: the screen behind it is redrawn as the sheet goes, however he closes it. */
+  new MutationObserver(() => { if (stale && !App.sheetOpen()) { stale = false; App.render(); } }).observe(document.getElementById("sheet"), { childList: true });
+  /* A tap on the dark area behind a sheet can take away a box he is still typing in. Leave the box first, so it saves. */
+  document.addEventListener("click", (e) => {
+    const a = document.activeElement;
+    if (e.target.dataset && e.target.dataset.act === "veil" && a && a.matches('[data-chg="tickNum"], [data-chg="tape"], [data-chg="weighIn"]')) a.blur();
+  }, true);
+
+  /* ---------- a small line chart: ink for what he did, soft greys for the rest ---------- */
   function chart(o) {
-    const W = 340, H = 132, L = 38, R = 6, T = 8, B = 24;
+    const W = 376, H = 150, L = 40, R = 6, T = 8, B = 26;
     const all = [].concat.apply([], o.series.map((s) => s.pts));
     if (!all.length) return "";
     let x0 = Math.min.apply(null, all.map((p) => p[0])), x1 = Math.max.apply(null, all.map((p) => p[0]));
@@ -30,27 +39,29 @@
     if (x1 === x0) x1 = x0 + 1;
     const padY = Math.max((y1 - y0) * 0.15, o.minPad || 0.3);
     y0 -= padY; y1 += padY;
-    const X = (x) => L + ((x - x0) / (x1 - x0)) * (W - L - R), Y = (y) => T + (1 - (y - y0) / (y1 - y0)) * (H - T - B);
+    const X = (x) => L + ((x - x0) / (x1 - x0)) * (W - L - R), Y = (y) => T + (1 - (y - y0) / (y1 - y0)) * (H - T - B), n = (v) => v.toFixed(1);
+    const text = (x, y, anchor, t) => '<text x="' + n(x) + '" y="' + n(y) + '" text-anchor="' + anchor + '" font-size="14" fill="var(--soft)">' + esc(t) + "</text>";
     let g = "";
-    for (let i = 0; i < 3; i++) {
-      const v = y0 + ((y1 - y0) * (i + 0.5)) / 3, y = Y(v);
-      g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y.toFixed(1) + '" y2="' + y.toFixed(1) + '" stroke="#C9CED3" stroke-width="1"/>' +
-        '<text x="' + (L - 5) + '" y="' + (y + 4).toFixed(1) + '" text-anchor="end" font-size="11" fill="#454B52">' + U.num(v, o.dp == null ? 1 : o.dp) + "</text>";
-    }
-    if (o.band) {
-      g += '<rect x="' + L + '" width="' + (W - L - R) + '" y="' + Y(Math.min(y1, o.band[1])).toFixed(1) + '" height="' + Math.max(0, Y(Math.max(y0, o.band[0])) - Y(Math.min(y1, o.band[1]))).toFixed(1) + '" fill="#FFF1B0"/>';
+    if (o.band) g += '<rect x="' + L + '" width="' + (W - L - R) + '" y="' + n(Y(Math.min(y1, o.band[1]))) + '" height="' + n(Math.max(0, Y(Math.max(y0, o.band[0])) - Y(Math.min(y1, o.band[1])))) + '" fill="var(--ground)"/>';
+    // Side labels are round numbers: the smallest step that gives five or fewer.
+    const count = (by) => Math.floor(y1 / by) - Math.ceil(y0 / by) + 1;
+    const by = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500].find((x) => (o.dp !== 0 || x >= 1) && count(x) <= 5) || 1000;
+    for (let i = Math.ceil(y0 / by); i <= Math.floor(y1 / by); i++) {
+      const v = i * by, y = Y(v);
+      g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + n(y) + '" y2="' + n(y) + '" stroke="var(--rule)"/>' + text(L - 6, y + 5, "end", U.num(v, o.dp == null ? 1 : o.dp));
     }
     for (const s of o.series) {
-      if (s.kind === "line" && s.pts.length > 1) g += '<polyline fill="none" stroke="#16181B" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="' + s.pts.map((p) => X(p[0]).toFixed(1) + "," + Y(p[1]).toFixed(1)).join(" ") + '"/>';
-      if (s.kind === "dots" || s.pts.length === 1) g += s.pts.map((p) => '<circle cx="' + X(p[0]).toFixed(1) + '" cy="' + Y(p[1]).toFixed(1) + '" r="' + (s.r || 3) + '" fill="' + (s.fill || "#F6C400") + '" stroke="#16181B" stroke-width="1.5"/>').join("");
+      if (s.kind === "line" && s.pts.length > 1) g += '<polyline fill="none" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" points="' + s.pts.map((p) => n(X(p[0])) + "," + n(Y(p[1]))).join(" ") + '"/>';
+      if (s.kind === "dots" || s.pts.length === 1) g += s.pts.map((p) => '<circle cx="' + n(X(p[0])) + '" cy="' + n(Y(p[1])) + '" r="' + (s.r || 4) + '" fill="' + (s.quiet ? "var(--panel)" : "var(--ink)") + '" stroke="' + (s.quiet ? "var(--edge)" : "var(--ink)") + '" stroke-width="1.5"/>').join("");
     }
-    g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + (H - B) + '" y2="' + (H - B) + '" stroke="#16181B" stroke-width="2"/>';
-    g += '<text x="' + L + '" y="' + (H - 7) + '" font-size="11" fill="#454B52">' + esc(o.from || "") + '</text><text x="' + (W - R) + '" y="' + (H - 7) + '" text-anchor="end" font-size="11" fill="#454B52">' + esc(o.to || "") + "</text>";
+    g += text(L, H - 6, "start", o.from || "") + text(W - R, H - 6, "end", o.to || "");
     return '<svg class="chart" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' + esc(o.label || "Chart") + '">' + g + "</svg>";
   }
   App.chart = chart;
 
   /* ---------- weight ---------- */
+  /* One or two mornings aren't an average yet. */
+  const soFar = (n) => n + (n === 1 ? " morning" : " mornings") + " so far";
   function weightBox(date, id) {
     const v = E.weightOn(st(), date);
     return '<input class="inp numi" id="' + id + '" inputmode="decimal" autocomplete="off" placeholder="kg" value="' + (v ? U.num(v, 2) : "") + '" data-chg="weighIn" data-date="' + date + '" aria-label="Weight in kilograms">';
@@ -84,30 +95,37 @@
     if (v == null || v < 30 || v > 250) { App.toast("That doesn't look like a weight in kg."); el.value = ""; return; }
     S.change((x) => { x.weights[date] = { v: Math.round(v * 100) / 100, u: S.now() }; }, { quiet: true });
     const a = E.sevenDay(st(), date);
-    App.toast("Saved. 7-day average " + U.num(a.avg, 1) + " kg (" + a.n + (a.n === 1 ? " weigh-in" : " weigh-ins") + ").");
+    App.toast("Saved. " + (a.n < 3 ? soFar(a.n) + "." : "7-day average " + U.num(a.avg, 1) + " kg (" + a.n + " weigh-ins)."));
     soft();
   });
+  const title = (name, fact) => '<div class="ptitle"><h2 class="h2">' + name + "</h2>" + (fact ? '<span class="fact">' + esc(fact) + "</span>" : "") + "</div>";
+  /* A card with nothing in it yet: one line on why it matters, and the button that starts it. */
+  const fold = (name, why, button) => '<section class="placard oneline"><span><b>' + name + '</b><br><span class="soft">' + esc(why) + "</span></span>" + button + "</section>";
+  const btn = (act, text, more) => '<button type="button" class="btn" data-act="' + act + '"' + (more || "") + ">" + text + "</button>";
+  const longDay = (d) => U.nice(d).replace(/^\S+ /, "");
   function weightCard() {
     const s = st(), d = U.today(), a = E.sevenDay(s, d), wk = E.weeks(s), v = E.scaleVerdict(s, d);
-    let h = '<section class="placard"><div class="strip line"><h2 class="h2">Weight</h2>' + (a ? '<span class="chip">7-day average ' + U.num(a.avg, 1) + " kg</span>" : "") + "</div>" +
-      '<div class="pad"><div class="grid2"><div class="field"><label for="w-body">This morning, kg</label>' + weightBox(d, "w-body") + '</div><div class="field"><span class="lab">How</span><span class="small">After the toilet, before food or drink.</span></div></div>';
     const days = Object.keys(s.weights).filter((k) => E.weightOn(s, k)).sort();
+    let h = '<section class="placard" id="weight">' + title("Weight", a ? (a.n < 3 ? soFar(a.n) : "7-day average " + U.num(a.avg, 1) + " kg") : "") +
+      '<div class="pad"><div class="between"><label class="lab" for="w-body">This morning<br><span class="soft" style="font-weight:400">Before food or drink</span></label><span style="width:130px;flex:none">' + weightBox(d, "w-body") + "</span></div>";
+    if (!days.length) {
+      return h + "<span>Why it matters: from " + longDay(P().scale.judgedFrom) + " your weekly average shows if the cut is working. It needs 3 mornings a week.</span>" + '<button type="button" class="btn quiet" data-act="weighOther">Add another day</button></div></section>';
+    }
     if (days.length >= 2) {
       const from = days.length > 70 ? days[days.length - 70] : days[0];
       const idx = (k) => U.daysBetween(from, k);
       const dots = days.filter((k) => k >= from).map((k) => [idx(k), E.weightOn(s, k)]);
       const line = [];
       for (let k = from; k <= d; k = U.addDays(k, 1)) { const z = E.sevenDay(s, k); if (z && z.n >= 3) line.push([idx(k), z.avg]); }
-      h += chart({ series: [{ kind: "dots", pts: dots, r: 2.6, fill: "#FBFBF8" }, { kind: "line", pts: line }], from: U.short(from), to: U.short(d), label: "Morning weights with the 7-day average" });
-      h += '<span class="tiny">Dots are mornings. The line is your 7-day average.</span>';
+      h += chart({ series: [{ kind: "dots", pts: dots, r: 3, quiet: true }, { kind: "line", pts: line }], from: U.short(from), to: U.short(d), label: "Morning weights with the 7-day average" });
+      h += '<span class="soft">Circles are mornings. The line is your 7-day average.</span>';
     }
+    h += "<span>" + esc(v.text) + "</span>";
     if (wk.length) {
-      h += '<table class="t"><thead><tr><th>Week of</th><th class="r">Average</th><th class="r">Change</th><th class="r">Weigh-ins</th></tr></thead><tbody>' +
+      h += '<table class="t"><thead><tr><th>Week of</th><th class="r">Average</th><th class="r">Change</th><th class="r">Mornings</th></tr></thead><tbody>' +
         wk.slice(-5).reverse().map((w) => "<tr><td>" + U.short(w.mon) + '</td><td class="r num">' + U.num(w.avg, 2) + '</td><td class="r num">' + (w.change == null ? "" : (w.change > 0 ? "+" : "") + U.num(w.change, 2)) + '</td><td class="r">' + w.n + "</td></tr>").join("") + "</tbody></table>";
     }
-    h += '<span class="small">' + esc(v.text) + "</span>" +
-      '<div class="wrap"><button type="button" class="btn" data-act="scaleRules">What the plan says</button><button type="button" class="btn" data-act="weighOther">Add or fix another day</button></div></div></section>';
-    return h;
+    return h + btn("scaleRules", "What the plan says") + '<button type="button" class="btn quiet" data-act="weighOther">Add or fix another day</button></div></section>';
   }
   App.on("scaleRules", () => {
     const r = P().scale;
@@ -147,10 +165,10 @@
     const t = st().ticks[date] || {}, fd = foodDay(date), f = P().food;
     const tog = (key, label, on) => '<button type="button" class="toggle' + (on ? " on" : "") + '" data-act="tick" data-key="' + key + '" data-date="' + date + '" aria-pressed="' + (on ? "true" : "false") + '"><span class="box">' + (on ? App.icon("check") : "") + "</span><span>" + label + "</span></button>";
     return '<div class="stack"><div class="wrap">' + tog("template", "Meals to the template", !!t.template) + (creatineOn(date) ? tog("creatine", "Creatine", !!t.creatine) : "") + "</div>" +
-      '<div class="step"><span class="lab">Protein shakes today (plan: ' + fd.shakes + ')</span><div class="opts">' +
-      [0, 1, 2, 3].map((n) => '<button type="button" class="opt' + ((t.shakes || 0) === n ? " on" : "") + '" data-act="tickShakes" data-n="' + n + '" data-date="' + date + '">' + n + "</button>").join("") + "</div></div>" +
-      '<div class="grid2"><div class="field"><label for="tk-steps-' + date + '">Steps (aim ' + f.steps[0].toLocaleString("en-AU") + " to " + f.steps[1].toLocaleString("en-AU") + ')</label><input id="tk-steps-' + date + '" class="inp" inputmode="numeric" autocomplete="off" data-chg="tickNum" data-key="steps" data-date="' + date + '" value="' + (t.steps || "") + '"></div>' +
-      '<div class="field"><label for="tk-sleep-' + date + '">Sleep, hours (aim ' + f.sleep + ' or more)</label><input id="tk-sleep-' + date + '" class="inp" inputmode="decimal" autocomplete="off" data-chg="tickNum" data-key="sleep" data-date="' + date + '" value="' + (t.sleep || "") + '"></div></div></div>';
+      '<div class="step"><span class="lab">Shakes, plan ' + fd.shakes + '</span><div class="opts">' +
+      [0, 1, 2, 3].map((n) => '<button type="button" class="opt' + (t.shakes === n ? " on" : "") + '" data-act="tickShakes" data-n="' + n + '" data-date="' + date + '">' + n + "</button>").join("") + "</div></div>" +
+      '<div class="grid2"><div class="field"><label for="tk-steps-' + date + '">Steps, aim ' + f.steps[0].toLocaleString("en-AU") + '</label><input id="tk-steps-' + date + '" class="inp" inputmode="numeric" autocomplete="off" data-chg="tickNum" data-key="steps" data-date="' + date + '" value="' + (t.steps || "") + '"></div>' +
+      '<div class="field"><label for="tk-sleep-' + date + '">Sleep, aim ' + f.sleep + ' hours</label><input id="tk-sleep-' + date + '" class="inp" inputmode="decimal" autocomplete="off" data-chg="tickNum" data-key="sleep" data-date="' + date + '" value="' + (t.sleep || "") + '"></div></div></div>';
   }
   function setTick(date, fn) { S.change((x) => { const t = Object.assign({}, x.ticks[date] || {}); fn(t); t.u = S.now(); x.ticks[date] = t; }, { quiet: true }); }
   App.on("tick", (el) => {
@@ -166,17 +184,17 @@
     soft();
   });
   App.onChange("tickNum", (el) => {
-    const v = App.numOf(el.value), key = el.dataset.key;
+    const key = el.dataset.key, v = App.numOf(key === "steps" ? el.value.replace(/[,\s]/g, "") : el.value); // 9,500 and 9 500 are both 9500 steps
     if (el.value.trim() !== "" && (v == null || v < 0 || (key === "sleep" && v > 24) || (key === "steps" && v > 100000))) { App.toast("That number doesn't look right."); el.value = ""; return; }
     setTick(el.dataset.date, (t) => { t[key] = v == null ? null : key === "steps" ? Math.round(v) : Math.round(v * 4) / 4; });
     soft();
   });
   function tickCard() {
     const d = U.today(), fd = foodDay(d);
-    let dots = "";
-    for (let i = 6; i >= 0; i--) { const k = U.addDays(d, -i), sc = tickScore(k); dots += '<i class="' + (sc.done === sc.of ? "on" : sc.any ? "half" : "") + '" title="' + U.short(k) + '"></i>'; }
-    return '<section class="placard"><div class="strip line"><h2 class="h2">Daily tick</h2><span class="chip">' + fd.kcal.toLocaleString("en-AU") + " kcal day</span></div>" +
-      '<div class="pad">' + tickControls(d) + '<div class="between"><span class="tiny">Last 7 days. Black is a full day, yellow is part of one.</span><span class="dots">' + dots + "</span></div>" +
+    let dots = "", any = false;
+    for (let i = 6; i >= 0; i--) { const k = U.addDays(d, -i), sc = tickScore(k); any = any || sc.any; dots += '<i class="' + (sc.done === sc.of ? "on" : sc.any ? "half" : "") + '" title="' + U.short(k) + '"></i>'; }
+    return '<section class="placard" id="tick">' + title("Daily tick", fd.kcal.toLocaleString("en-AU") + " calorie day") + '<div class="pad">' + tickControls(d) +
+      (any ? '<div class="between"><span class="soft">Last 7 days. Filled is a full day, half is part of one.</span><span class="dots" style="flex:none">' + dots + "</span></div>" : '<span class="soft">Food, steps and sleep do the work between sessions. Tick them at the end of the day.</span>') +
       (st().settings.creatineStart ? "" : '<button type="button" class="btn quiet" data-act="creatineStart">I started creatine today</button>') + "</div></section>";
   }
   App.on("creatineStart", () => { S.change((x) => { x.settings.creatineStart = U.today(); x.settings.u = S.now(); }, { quiet: true }); App.render(); App.toast("Creatine is on the daily tick from today."); });
@@ -195,18 +213,18 @@
     return '<input class="inp numi" id="' + id + '" inputmode="decimal" autocomplete="off" placeholder="cm" value="' + (m[key] ? U.num(m[key], 1) : "") + '" data-chg="tape" data-key="' + key + '" data-date="' + date + '">';
   }
   function tapeCard() {
-    const s = st(), d = U.today(), ws = E.waistSeries(s);
-    let h = '<section class="placard"><div class="strip"><h2 class="h2">Tape measure</h2><span class="sub">Waist every Sunday morning, level with your belly button, relaxed</span></div><div class="pad">' +
-      '<div class="grid2"><div class="field"><label for="tp-waist">Waist today, cm</label>' + tapeBox(d, "waist", "tp-waist") + '</div><div class="field"><span class="lab">Last</span><span class="num" style="font-size:24px">' +
-      (ws.length ? U.num(ws[ws.length - 1].v, 1) + " cm" : "None yet") + '</span><span class="tiny">' + (ws.length ? U.short(ws[ws.length - 1].date) + (ws.length > 1 ? ", " + (ws[ws.length - 1].v - ws[0].v > 0 ? "+" : "") + U.num(ws[ws.length - 1].v - ws[0].v, 1) + " cm since " + U.short(ws[0].date) : "") : "") + "</span></div></div>";
-    if (ws.length >= 2) h += chart({ series: [{ kind: "line", pts: ws.map((x) => [U.daysBetween(ws[0].date, x.date), x.v]) }, { kind: "dots", pts: ws.map((x) => [U.daysBetween(ws[0].date, x.date), x.v]) }], from: U.short(ws[0].date), to: U.short(ws[ws.length - 1].date), label: "Waist over time", minPad: 0.5 });
-    h += '<button type="button" class="btn" data-act="tapeMore">Other measurements</button></div></section>';
-    return h;
+    const s = st(), ws = E.waistSeries(s), others = Object.keys(s.measures).some((k) => TAPE.some((t) => t[0] !== "waist" && s.measures[k][t[0]] > 0));
+    if (!ws.length && !others) return fold("Waist", "Shows fat loss when the scale stalls. Sundays.", btn("tapeMore", "Add"));
+    const last = ws[ws.length - 1], diff = ws.length > 1 ? U.num(last.v - ws[0].v, 1) : 0;
+    let h = '<section class="placard" id="tape">' + title("Waist", last ? U.num(last.v, 1) + " cm, " + U.short(last.date) : "Not measured yet") + '<div class="pad">';
+    if (ws.length > 1) h += "<span><b>" + (diff < 0 ? "Down " + -diff + " cm" : diff > 0 ? "Up " + diff + " cm" : "Level") + "</b> since " + U.short(ws[0].date) + ".</span>";
+    if (ws.length > 2) h += chart({ series: [{ kind: "line", pts: ws.map((x) => [U.daysBetween(ws[0].date, x.date), x.v]) }, { kind: "dots", pts: ws.map((x) => [U.daysBetween(ws[0].date, x.date), x.v]) }], from: U.short(ws[0].date), to: U.short(last.date), label: "Waist over time", minPad: 0.5 });
+    return h + btn("tapeMore", "Add measurements") + "</div></section>";
   }
   App.on("tapeMore", () => {
     const s = st(), d = U.today();
     const dates = Object.keys(s.measures).filter((k) => TAPE.some((t) => s.measures[k][t[0]] > 0)).sort().reverse().slice(0, 8);
-    App.sheet('<h2 class="h2">Tape measure, today</h2><p class="small">All in centimetres. Measure the same spot each time: chest at the nipple line, upper arm and thigh at the thickest point, hips at the widest.</p><div class="grid2">' +
+    App.sheet('<h2 class="h2">Tape measure, today</h2><p class="small">All in centimetres. Waist every Sunday morning, level with your belly button, relaxed. Measure the same spot each time: chest at the nipple line, upper arm and thigh at the thickest point, hips at the widest.</p><div class="grid2">' +
       TAPE.map((t) => '<div class="field"><label for="tm-' + t[0] + '">' + t[1] + "</label>" + tapeBox(d, t[0], "tm-" + t[0]) + "</div>").join("") + "</div>" +
       (dates.length ? '<table class="t"><thead><tr><th>Date</th>' + TAPE.map((t) => '<th class="r">' + t[1].split(" ").pop() + "</th>").join("") + "</tr></thead><tbody>" +
         dates.map((k) => "<tr><td>" + U.short(k) + "</td>" + TAPE.map((t) => '<td class="r num">' + (s.measures[k][t[0]] ? U.num(s.measures[k][t[0]], 1) : "") + "</td>").join("") + "</tr>").join("") + "</tbody></table>" : "") +
@@ -226,15 +244,18 @@
       return canAdd ? '<button type="button" class="add" data-act="photoAdd" data-pose="' + po[0] + '" data-date="' + date + '">' + App.icon("camera") + "<span>" + po[1] + "</span></button>" : '<figure><figcaption><span class="tag">' + po[1] + "</span></figcaption></figure>";
     }).join("") + "</div>";
   }
+  /* The next check-in day, today included. */
+  function nextCheckIn(d) { for (let i = 0; i < 28; i++) { const k = U.addDays(d, i); if (E.isCheckIn(k)) return k; } return null; }
   function photosCard() {
-    const d = U.today(), dates = photoDates(), prev = dates.filter((k) => k !== d);
-    let h = '<section class="placard"><div class="strip"><h2 class="h2">Progress photos</h2><span class="sub">Every second Sunday: front, side and back, same spot, same light</span></div><div class="pad">' +
-      '<span class="lab">Today, ' + esc(U.short(d)) + "</span>" + photoRow(d, true);
-    if (prev.length) h += '<span class="lab">Last time, ' + esc(U.short(prev[prev.length - 1])) + "</span>" + photoRow(prev[prev.length - 1], false);
-    h += '<div class="wrap">' + (dates.length >= 2 ? '<button type="button" class="btn" data-act="photoCompare">Compare two dates</button>' : "") + (dates.length ? '<button type="button" class="btn" data-act="photoAll">All photos</button>' : "") + "</div>" +
-      '<span class="tiny">Photos stay on this phone and in your OneDrive. Nowhere else.</span></div></section>';
-    return h;
+    const d = U.today(), dates = photoDates(), last = dates[dates.length - 1], due = E.isCheckIn(d) || last === d, nx = nextCheckIn(d);
+    if (!dates.length && !due) return fold("Photos", "The clearest record of the change. Every second Sunday.", btn("photoToday", "Take three"));
+    let h = '<section class="placard" id="photos">' + title("Photos", last ? "Last " + U.short(last) : "") + '<div class="pad">';
+    if (due) h += '<span class="soft">Front, side and back, same spot, same light.</span>' + photoRow(d, true);
+    else h += "<span>" + (nx ? "Next on " + esc(U.nice(nx)) + ": front, side and back." : "Front, side and back every second Sunday.") + "</span>";
+    h += '<div class="wrap">' + (dates.length ? btn("photoAll", "See all photos") : "") + (dates.length > 1 ? btn("photoCompare", "Compare two dates") : "") + (due ? "" : btn("photoToday", "Take some today")) + "</div>";
+    return h + '<span class="tiny">Photos stay on this phone and in your OneDrive. Nowhere else.</span></div></section>';
   }
+  App.on("photoToday", () => { const d = U.today(); App.sheet('<div class="shead"><h2 class="h2">Photos for today</h2><button type="button" class="btn" data-act="closeSheet">Close</button></div><p class="small">Front, side and back, same spot, same light.</p>' + photoRow(d, true) + '<span class="tiny">Photos stay on this phone and in your OneDrive. Nowhere else.</span>'); });
   let photoFor2 = null;
   App.on("photoAdd", (el) => { photoFor2 = { pose: el.dataset.pose, date: el.dataset.date }; const p = document.getElementById("pick-photo"); p.value = ""; p.click(); });
   function shrink(file) {
@@ -268,7 +289,7 @@
   App.on("photoOpen", (el) => {
     const p = st().photos[el.dataset.id]; if (!p) return;
     App.sheet('<div class="between"><h2 class="h2">' + esc((POSES.find((x) => x[0] === p.pose) || [0, ""])[1]) + ", " + esc(U.shortY(p.date)) + '</h2><button type="button" class="btn" data-act="closeSheet">Close</button></div>' +
-      '<img data-file="' + esc(p.path) + '" alt="" style="width:100%;border:2px solid #16181B;border-radius:10px;display:block">' +
+      '<img data-file="' + esc(p.path) + '" alt="" style="width:100%;border-radius:var(--r-ctl);display:block">' +
       '<button type="button" class="btn quiet" data-act="photoDelete" data-id="' + p.id + '">Delete this photo</button>');
   });
   App.on("photoDelete", (el) => {
@@ -283,7 +304,7 @@
   });
   function compareHtml(a, b, pose) {
     const dates = photoDates(), opt = (sel) => dates.map((k) => '<option value="' + k + '"' + (k === sel ? " selected" : "") + ">" + U.shortY(k) + "</option>").join("");
-    const pic = (k) => { const p = photoFor(k, pose); return '<figure style="margin:0;aspect-ratio:3/4;background:#C9CED3;border:2px solid #16181B;border-radius:8px;overflow:hidden">' + (p ? '<img data-file="' + esc(p.path) + '" alt="" style="width:100%;height:100%;object-fit:cover;display:block">' : "") + "</figure>"; };
+    const pic = (k) => { const p = photoFor(k, pose); return '<figure style="margin:0;aspect-ratio:3/4;background:var(--rule);border-radius:var(--r-ctl);overflow:hidden">' + (p ? '<img data-file="' + esc(p.path) + '" alt="" style="width:100%;height:100%;object-fit:cover;display:block">' : "") + "</figure>"; };
     return '<div class="between"><h2 class="h2">Compare</h2><button type="button" class="btn" data-act="closeSheet">Close</button></div>' +
       '<div class="opts">' + POSES.map((po) => '<button type="button" class="opt' + (po[0] === pose ? " on" : "") + '" data-act="cmpPose" data-pose="' + po[0] + '">' + po[1] + "</button>").join("") + "</div>" +
       '<div class="grid2"><div class="field"><label for="cmp-a">Before</label><select id="cmp-a" data-chg="cmp">' + opt(a) + '</select></div><div class="field"><label for="cmp-b">After</label><select id="cmp-b" data-chg="cmp">' + opt(b) + "</select></div></div>" +
@@ -297,27 +318,23 @@
   /* ---------- DEXA ---------- */
   const scans = () => Object.values(st().dexa).filter((x) => x && !x.del).sort((a, b) => (a.date < b.date ? -1 : 1));
   function dexaCard() {
-    const list = scans(), pl = P().dexa;
-    let h = '<section class="placard"><div class="strip"><h2 class="h2">DEXA scans</h2></div><div class="pad">';
-    if (!list.length) {
-      h += '<span>No scan entered yet. When you have one, add its numbers here and they get charted.</span>' +
-        '<span class="small">The plan has three, each on a Thursday morning: by ' + pl.planned.map((k) => U.short(k)).join(", then ").replace(/, then ([^,]*)$/, " and $1") + ". " + esc(pl.how) + "</span>";
-    } else {
-      const first = list[0], last = list[list.length - 1];
-      h += '<table class="t"><thead><tr><th>Date</th><th class="r">Weight</th><th class="r">Fat %</th><th class="r">Fat kg</th><th class="r">Lean kg</th></tr></thead><tbody>' +
-        list.map((x) => '<tr><td><button type="button" class="btn quiet" style="min-height:0;padding:0" data-act="dexaEdit" data-id="' + x.id + '">' + U.shortY(x.date) + '</button></td><td class="r num">' + U.num(x.weight, 1) + '</td><td class="r num">' + U.num(x.fatPct, 1) + '</td><td class="r num">' + U.num(x.fatKg, 1) + '</td><td class="r num">' + U.num(x.leanKg, 1) + "</td></tr>").join("") + "</tbody></table>";
-      if (list.length > 1 && first.fatKg != null && last.fatKg != null) {
-        const df = last.fatKg - first.fatKg, dl = (last.leanKg || 0) - (first.leanKg || 0);
-        h += '<span class="small">Since ' + U.short(first.date) + ": fat " + (df > 0 ? "+" : "") + U.num(df, 1) + " kg" + (first.leanKg != null && last.leanKg != null ? ", lean " + (dl > 0 ? "+" : "") + U.num(dl, 1) + " kg" : "") + ". Creatine and extra carbs can lift the lean reading without new muscle, so let Claude read the comparison.</span>";
-      } else h += '<span class="small">Send Claude this result and it sets your target weight.</span>';
-    }
+    const list = scans();
+    if (!list.length) return fold("DEXA scan", "Only once you have a result.", btn("dexaAdd", "Add"));
+    let h = '<section class="placard" id="dexa">' + title("DEXA scans") + '<div class="pad">';
+    const first = list[0], last = list[list.length - 1];
+    h += '<table class="t"><thead><tr><th>Date</th><th class="r">Weight</th><th class="r">Fat %</th><th class="r">Fat kg</th><th class="r">Lean kg</th></tr></thead><tbody>' +
+        list.map((x) => '<tr><td><button type="button" class="btn quiet" style="padding:0" data-act="dexaEdit" data-id="' + x.id + '">' + U.shortY(x.date) + '</button></td><td class="r num">' + U.num(x.weight, 1) + '</td><td class="r num">' + U.num(x.fatPct, 1) + '</td><td class="r num">' + U.num(x.fatKg, 1) + '</td><td class="r num">' + U.num(x.leanKg, 1) + "</td></tr>").join("") + "</tbody></table>";
+    if (list.length > 1 && first.fatKg != null && last.fatKg != null) {
+      const df = last.fatKg - first.fatKg, dl = (last.leanKg || 0) - (first.leanKg || 0);
+      h += '<span class="small">Since ' + U.short(first.date) + ": fat " + (df > 0 ? "+" : "") + U.num(df, 1) + " kg" + (first.leanKg != null && last.leanKg != null ? ", lean " + (dl > 0 ? "+" : "") + U.num(dl, 1) + " kg" : "") + ". Creatine and extra carbs can lift the lean reading without new muscle, so let Claude read the comparison.</span>";
+    } else h += '<span class="small">Send Claude this result and it sets your target weight.</span>';
     h += '<button type="button" class="btn" data-act="dexaAdd">Add a scan</button></div></section>';
     return h;
   }
   function dexaForm(x) {
     x = x || { date: U.today() };
     const f = (name, label, v, mode) => '<div class="field"><label for="dx-' + name + '">' + label + '</label><input id="dx-' + name + '" name="' + name + '" inputmode="' + (mode || "decimal") + '" autocomplete="off" value="' + (v == null ? "" : esc(v)) + '"></div>';
-    App.sheet('<h2 class="h2">' + (x.id ? "Change a scan" : "Add a scan") + '</h2><p class="small">Copy the numbers from the report\'s summary page.</p>' +
+    App.sheet('<h2 class="h2">' + (x.id ? "Change a scan" : "Add a scan") + '</h2><p class="small">Copy the numbers from the report\'s summary page.' + (x.id || scans().length ? "" : " The plan has three: by " + U.list(P().dexa.planned.map((k) => U.short(k))) + ". " + esc(P().dexa.how)) + "</p>" +
       '<div class="field"><label for="dx-date">Scan date</label><input id="dx-date" name="date" type="date" max="' + U.today() + '" value="' + esc(x.date) + '"></div><div class="grid2">' +
       f("weight", "Total mass, kg", x.weight) + f("fatPct", "Body fat, %", x.fatPct) + f("fatKg", "Fat mass, kg", x.fatKg) + f("leanKg", "Lean mass, kg", x.leanKg) + "</div>" +
       '<div class="field"><label for="dx-note">Note</label><input id="dx-note" name="note" value="' + esc(x.note || "") + '" placeholder="Clinic, anything unusual that morning"></div>' +
@@ -342,7 +359,7 @@
   function checkInText(date) {
     const c = E.checkInSummary(st(), date), L = [];
     L.push("Recomp check-in, " + U.nice(date));
-    if (c.weeks.length) c.weeks.forEach((w) => L.push("Week of " + U.short(w.mon) + ": average " + U.num(w.avg, 2) + " kg from " + w.n + " weigh-ins" + (w.change == null ? "" : " (" + (w.change > 0 ? "+" : "") + U.num(w.change, 2) + " kg)")));
+    if (c.weeks.length) c.weeks.forEach((w) => L.push("Week of " + U.short(w.mon) + ": average " + U.num(w.avg, 2) + " kg from " + w.n + (w.n === 1 ? " weigh-in" : " weigh-ins") + (w.change == null ? "" : " (" + (w.change > 0 ? "+" : "") + U.num(w.change, 2) + " kg)")));
     else L.push("No weekly averages yet.");
     L.push(c.waist.length ? "Waist: " + c.waist.map((x) => U.num(x.v, 1) + " cm on " + U.short(x.date)).join(", then ") : "Waist: not measured yet.");
     L.push(c.stalled.length ? "Stalled lifts: " + c.stalled.map((x) => x.name + " (" + U.num(x.to.w) + " kg for " + x.to.r + ")").join("; ") : "Stalled lifts: none.");
@@ -350,7 +367,7 @@
   }
   App.on("checkIn", () => {
     const d = U.today(), signed = window.RCAuth && window.RCAuth.signedIn();
-    App.sheet('<h2 class="h2">Check-in</h2><div class="placard"><div class="pad" style="white-space:pre-line;font-size:14.5px">' + esc(checkInText(d)) + "</div></div>" +
+    App.sheet('<h2 class="h2">Check-in</h2><div class="placard"><div class="pad" style="white-space:pre-line">' + esc(checkInText(d)) + "</div></div>" +
       '<span class="lab">Photos for today</span>' + photoRow(d, true) +
       '<p class="small">' + (signed ? esc(P().checkIn || "Tell Claude it's check-in day.") + " Claude reads this log from your OneDrive." : "You aren't signed in, so Claude can't read the log. Copy this summary and paste it into the chat.") + "</p>" +
       '<button type="button" class="btn big go" data-act="checkCopy">Copy the summary</button><button type="button" class="btn" data-act="closeSheetRender">Close</button>');
@@ -361,21 +378,30 @@
     catch (e) { App.toast("Copying isn't allowed here. Read it out to Claude instead.", 4000); }
   });
 
-  /* ---------- today's jobs (shown on the Train tab) ---------- */
-  function jobs(d) {
-    const s = st(), w = E.weightOn(s, d), sc = tickScore(d), sunday = U.dow(d) === 0, m = s.measures[d] || {};
-    let h = '<section class="placard"><div class="strip"><h2 class="h2">Today\'s jobs</h2></div>' +
-      '<div class="item"><label for="w-home">Morning weight</label><span class="rowx" style="width:132px">' + weightBox(d, "w-home") + (w ? '<span class="box on" style="flex:none">' + App.icon("check") + "</span>" : "") + "</span></div>" +
-      '<button type="button" class="item" data-act="tickSheet"><span>Daily tick</span><span class="v">' + sc.done + " of " + sc.of + "</span></button>";
-    if (sunday) h += '<div class="item"><label for="wa-home">Waist, cm</label><span class="rowx" style="width:132px">' + tapeBox(d, "waist", "wa-home") + (m.waist ? '<span class="box on" style="flex:none">' + App.icon("check") + "</span>" : "") + "</span></div>";
-    if (E.isCheckIn(d)) h += '<button type="button" class="item" data-act="checkIn"><span>Check-in day: photos and summary</span><span class="v">Open</span></button>';
-    return h + "</section>";
+  /* ---------- for Today (ui-today.js): the morning weight until it is in, then today's jobs ---------- */
+  function weigh(d) {
+    if (E.weightOn(st(), d)) return "";
+    return '<section class="placard weigh"><div><label class="lab" for="w-home">Morning weight</label><span class="small">Before food or drink</span></div>' + weightBox(d, "w-home") + "</section>";
   }
+  function jobs(d) {
+    const s = st(), w = E.weightOn(s, d), sc = tickScore(d), m = s.measures[d] || {};
+    const row = (text, value, act) => '<button type="button" class="item" data-act="' + act + '"><span>' + text + '</span><span class="v">' + value + "</span></button>";
+    return '<section class="placard" id="jobs"><div class="ptitle"><h2 class="h2">Today\'s jobs</h2></div><div>' +
+      (w ? row("Morning weight", U.num(w, 2) + " kg", "weighToday") : "") + row("Daily tick", sc.done + " of " + sc.of, "tickSheet") +
+      (U.dow(d) === 0 ? row("Waist, every Sunday", m.waist ? U.num(m.waist, 1) + " cm" : "Add", "waistToday") : "") +
+      (E.isCheckIn(d) ? row("Check-in day: photos and summary", "Open", "checkIn") : "") + "</div></section>";
+  }
+  const small = (title, label, id, box) => App.sheet('<h2 class="h2">' + title + '</h2><div class="field"><label for="' + id + '">' + label + "</label>" + box + '</div><button type="button" class="btn big solid" data-act="closeSheetRender">Done</button>');
+  App.on("weighToday", () => small("Morning weight", "This morning, kg", "w-home", weightBox(U.today(), "w-home")));
+  App.on("waistToday", () => small("Waist", "Level with your belly button, relaxed, cm", "wa-home", tapeBox(U.today(), "waist", "wa-home")));
   App.on("tickSheet", () => { App.sheet('<h2 class="h2">Daily tick</h2>' + tickControls(U.today()) + '<button type="button" class="btn big solid" data-act="closeSheetRender">Done</button>'); });
 
-  App.view("body", () => '<div class="head"><div><span class="kicker">' + esc(U.nice(U.today())) + '</span><h1 class="title">Body</h1></div>' +
-    (E.isCheckIn(U.today()) ? '<button type="button" class="chip" data-act="checkIn">Check-in day</button>' : '<button type="button" class="chip" data-act="checkIn">Check-in</button>') + "</div>" +
-    weightCard() + tickCard() + tapeCard() + photosCard() + dexaCard());
+  App.view("body", () => {
+    const d = U.today(), ci = E.isCheckIn(d);
+    return '<div class="head"><h1 class="title">Body</h1><span class="soft">' + esc(U.nice(d)) + "</span></div>" +
+      (ci ? '<section class="placard" id="checkin"><div class="strip"><h2 class="h2">Check-in day</h2><span class="sub">Every second Sunday</span></div><div class="pad"><span>Weight, waist and three photos, then copy the summary for Claude.</span><button type="button" class="btn big go" data-act="checkIn">Start check-in</button></div></section>' : "") +
+      weightCard() + tapeCard() + tickCard() + photosCard() + (ci ? "" : fold("Check-in", "Your two-week summary for Claude.", btn("checkIn", "Open"))) + dexaCard();
+  });
 
-  window.RCBody = { jobs, tickScore, checkInText };
+  window.RCBody = { weigh, jobs, tickScore, checkInText };
 })();
