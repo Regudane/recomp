@@ -50,6 +50,7 @@
   --r-mark: 4px; --r-ctl: 8px; --r-panel: 12px; --r-sheet: 16px; --r-step: 10px;
   --out: 2px solid var(--ink); --thin: 1.5px solid var(--rule);
   --tap: 44px;
+  /* --vb and --vfull are set by js/viewport.js, only while an iPhone gives the page a box shorter than the screen: how much shorter, and the full height */
   --tabs: 64px;        /* the tab bar's real height, without the iPhone's bottom strip */
 }
 
@@ -168,7 +169,7 @@ a { color: var(--ink); }
 .block.shared .rest .drain { height: min(var(--drain-h), 9px); }
 
 /* on the other tabs: a slim bar above the tabs. A tap goes back to the lift */
-.minirest { position: fixed; left: 0; right: 0; bottom: calc(var(--tabs) + env(safe-area-inset-bottom, 0px)); z-index: 5; height: 48px; border: 0; border-top: 2px solid var(--ink); background: var(--accent); color: var(--on-accent); display: flex; align-items: center; justify-content: space-between; padding: 0 var(--s4); font-weight: 600; }
+.minirest { position: fixed; left: 0; right: 0; bottom: calc(-1 * var(--vb, 0px) + var(--tabs) + env(safe-area-inset-bottom, 0px)); z-index: 5; height: 48px; border: 0; border-top: 2px solid var(--ink); background: var(--accent); color: var(--on-accent); display: flex; align-items: center; justify-content: space-between; padding: 0 var(--s4); font-weight: 600; }
 .minirest b { font: 700 var(--t-title)/1 var(--cond); font-variant-numeric: tabular-nums; }
 .minirest.ready { background: var(--panel); }
 
@@ -265,7 +266,7 @@ table.cols td small { display: block; font-size: var(--t-cap); color: var(--soft
 .using .btn { border-color: transparent; background: transparent; color: var(--on-chosen); text-decoration: underline; text-underline-offset: 3px; }
 
 /* ---------- tab bar ---------- */
-.tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; background: var(--panel); border-top: 2px solid var(--ink); padding: 5px 8px env(safe-area-inset-bottom, 0px); height: calc(var(--tabs) + env(safe-area-inset-bottom, 0px)); }
+.tabbar { position: fixed; left: 0; right: 0; bottom: calc(-1 * var(--vb, 0px)); z-index: 6; background: var(--panel); border-top: 2px solid var(--ink); padding: 5px 8px env(safe-area-inset-bottom, 0px); height: calc(var(--tabs) + env(safe-area-inset-bottom, 0px)); }
 .tabbar > div { max-width: 480px; margin: 0 auto; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
 .tab { border: 0; border-radius: var(--r-ctl); background: transparent; padding: 0; height: 52px; font-size: var(--t-cap); font-weight: 600; color: var(--soft); }
 .tab > span { display: flex; flex-direction: column; align-items: center; gap: 1px; }
@@ -307,7 +308,7 @@ button.item::after { content: ""; flex: none; width: 8px; height: 8px; border: s
 .phases i.now { background: var(--phase-now); }
 
 /* ---------- sheets and messages ---------- */
-.veil { position: fixed; inset: 0; z-index: 20; background: rgba(22, 24, 27, 0.6); display: flex; align-items: flex-end; justify-content: center; }
+.veil { position: fixed; inset: 0 0 calc(-1 * var(--vb, 0px)); z-index: 20; background: rgba(22, 24, 27, 0.6); display: flex; align-items: flex-end; justify-content: center; }
 .sheet { width: 100%; max-width: 480px; max-height: 88dvh; overflow: auto; background: var(--panel); border-radius: var(--r-sheet) var(--r-sheet) 0 0; padding: var(--s4) var(--s4) calc(env(safe-area-inset-bottom, 0px) + var(--s4)); display: flex; flex-direction: column; gap: var(--s3); }
 .sheet > * { flex-shrink: 0; }
 .sheet .placard { background: var(--field); box-shadow: inset 0 0 0 1.5px var(--rule); }
@@ -406,11 +407,14 @@ table.t td.r, table.t th.r { text-align: right; padding-right: 0; }
 .item.pick { justify-content: flex-start; }
 /* a set that wasn't saved: pinned at the top on every tab until a save works, with the screen moved down to clear it */
 .notsaved { position: fixed; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top, 0px) + 8px); z-index: 15; width: calc(100% - 24px); max-width: 456px; color: var(--warn); font-weight: 600; display: flex; flex-direction: column; gap: var(--s2); }
+/* js/viewport.js asks whether the moved tab bar can be seen. At the top, above everything, whatever --vb says */
+.barask { position: fixed; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top, 0px) + 8px); z-index: 40; width: calc(100% - 24px); max-width: 456px; padding: 12px 14px; gap: var(--s2); box-shadow: 0 0 0 2px var(--ink); }
+.nosave .barask { top: calc(env(safe-area-inset-top, 0px) + var(--ns, 120px) + 14px); }
 .nosave #view { padding-top: calc(env(safe-area-inset-top, 0px) + var(--ns, 120px) + 18px); }
 .nosave .toast { top: calc(env(safe-area-inset-top, 0px) + var(--ns, 120px) + 14px); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 /* the lift card: one screen high, so the set panel and the bottom row stay put. Only the top part gives way */
-#view.lift { height: 100dvh; min-height: 560px; }
+#view.lift { height: var(--vfull, 100dvh); min-height: 560px; }
 #view.resting { padding-bottom: calc(var(--tabs) + env(safe-area-inset-bottom, 0px) + 64px); }
 .lift-top { overflow-y: auto; overflow-x: hidden; margin: 0 -6px; padding: 0 6px; scrollbar-width: none; }
 .lift-top::-webkit-scrollbar { display: none; }

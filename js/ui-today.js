@@ -14,12 +14,19 @@
   const GYM = ["thu", "fri", "sun"];
   const low = (t) => t.charAt(0).toLowerCase() + t.slice(1);
   const place = (t) => t.replace(/^Either/, "either").replace(/^At /, "at "); // a gym's name keeps its capital
-  /* Which gym sessions have been done in the week of a date. */
+  /* Which gym sessions have been done in the week of a date. A Sunday session made up on the Monday counts for the week
+     it was missed in, unless that week already has one. */
   function doneThisWeek(s, d) {
-    const mon = U.monday(d), end = U.addDays(mon, 6), out = {};
-    E.sessionsSorted(s).forEach((x) => { if (x.end && x.date >= mon && x.date <= end) out[x.key] = true; });
-    return out;
+    const mon = U.monday(d), weeks = {};
+    E.sessionsSorted(s).forEach((x) => {
+      if (!x.end) return;
+      const wk = U.monday(x.date), prev = U.addDays(wk, -7), late = U.dow(x.date) === 1 && (P().sessions[x.key] || {}).day === 0 && !(weeks[prev] || {})[x.key], to = late ? prev : wk;
+      (weeks[to] = weeks[to] || {})[x.key] = true;
+    });
+    return weeks[mon] || {};
   }
+  /* The gym sessions that count for that week. The Plan tab counts with this too. */
+  const gymDone = (s, d) => { const wk = doneThisWeek(s, d); return GYM.filter((k) => wk[k]); };
 
   /* ---------- the lifts of a session, with the weights the lift cards will show ---------- */
   const setsOf = (sl, ex) => (sl.reps === "max" ? sl.sets + (sl.sets === 1 ? " set" : " sets") + ", as many as you can" : T.setsLine(sl.sets, sl, ex));
@@ -116,16 +123,16 @@
       (nx ? '<div class="ptitle"><h3 class="h3">Next up, ' + U.dayName(nx.date) + ": " + esc(low(P().sessions[nx.key].name)) + "</h3></div>" + lifts(nx.key, nx.date) : "") + "</section>";
   }
   /* A gym day he missed yesterday. Said on Friday and Monday only, once he has started using the app, and not if he made it
-     up that week or has trained today. Quiet until the re-entry weeks are over: the plan says to train when he can then. */
+     up that week or has trained today. */
   function missed(d, doneToday) {
     const was = U.addDays(d, -1), key = E.sessionKeyFor(was), all = E.sessionsSorted(st()).filter((x) => x.end);
-    if ([5, 1].indexOf(U.dow(d)) < 0 || GYM.indexOf(key) < 0 || ["start", "reentry"].indexOf(E.phaseOn(was).id) >= 0 || doneToday.length || !all.some((x) => x.date < was) || doneThisWeek(st(), was)[key]) return "";
+    if ([5, 1].indexOf(U.dow(d)) < 0 || GYM.indexOf(key) < 0 || doneToday.length || !all.some((x) => x.date < was) || doneThisWeek(st(), was)[key]) return "";
     return '<section class="placard oneline" id="missed"><span><b>You missed ' + esc(low(P().sessions[key].name)) + " on " + U.dayName(was) + ".</b><br>Do it today, or carry on as planned.</span>" + btn("startOther", "Do it today", ' data-key="' + key + '"') + "</section>";
   }
 
   /* ---------- the week, food and phase ---------- */
   function weekCard(d) {
-    const s = st(), mon = U.monday(d), wk = doneThisWeek(s, d), n = GYM.filter((k) => wk[k]).length, left = GYM.filter((k) => !wk[k]);
+    const s = st(), mon = U.monday(d), wk = doneThisWeek(s, d), n = gymDone(s, d).length, left = GYM.filter((k) => !wk[k]);
     const all = E.sessionsSorted(s), before = (k) => all.some((x) => x.date < k), opened = (k) => all.some((x) => !x.end && x.date === k);
     let days = "";
     for (let i = 0; i < 7; i++) {
@@ -204,5 +211,5 @@
   });
 
   T.start = start;
-  window.RCToday = { home, slotList, warmLine };
+  window.RCToday = { home, slotList, warmLine, gymDone };
 })();

@@ -27,18 +27,17 @@
     App.sheet(sheetHead("The road to " + P().goal.name) + "<div>" + P().phases.map((p) => '<div class="phase"><b>' + esc(p.name) + "</b>" + (p.id === cur.id ? ' <span class="tag">Now</span>' : "") + '<br><span class="soft">' + span(p) + "</span><br>" + esc(p.note) + "</div>").join("") + "</div>");
   });
   function weekCard() {
-    const d = U.today(), mon = U.monday(d), all = E.sessionsSorted(st()).filter((x) => x.end), gym = [];
+    const d = U.today(), mon = U.monday(d), all = E.sessionsSorted(st()).filter((x) => x.end);
     let rows = "";
     for (let i = 0; i < 7; i++) {
       const k = U.addDays(mon, i), w = P().week[U.dow(k)] || { label: "" }, key = E.sessionKeyFor(k), did = all.filter((x) => x.date === k);
-      did.forEach((x) => { if (x.key !== "topup" && gym.indexOf(x.key) < 0) gym.push(x.key); });
       // The tick means "trained that day". If it wasn't the session the plan lists for the day, say which it was.
       const other = did.length && !did.some((x) => x.key === key) ? did.map((x) => (P().sessions[x.key] || {}).name || "a session").join(" and ") : "";
       const label = w.session === "topup" && !key ? w.label.replace(/,? ?[Oo]ptional top-up,? ?/, "") || "Work" : w.label;
       rows += '<div class="day"><b>' + U.DAYS[U.dow(k)].slice(0, 3) + "</b><span>" + (k === d ? "<b>Today:</b> " : "") + esc(label.charAt(0).toUpperCase() + label.slice(1)) + (other ? '<br><span class="small">You did ' + esc(low(other)) + " instead</span>" : "") + "</span>" +
         (did.length ? '<span class="box on" role="img" aria-label="Trained">' + App.icon("check") + "</span>" : "") + "</div>";
     }
-    return '<section class="placard">' + title("This week", gym.length + " of 3 gym days").replace('class="ptitle"', 'class="ptitle" style="padding-bottom:6px"') + rows + "</section>";
+    return '<section class="placard">' + title("This week", window.RCToday.gymDone(st(), d).length + " of 3 gym days").replace('class="ptitle"', 'class="ptitle" style="padding-bottom:6px"') + rows + "</section>";
   }
   /* What a food day holds, when the plan spells it out: a row per meal. */
   const mealsHtml = (day) => (day.meals && day.meals.length ? "<div>" + day.meals.map((m) => '<div class="meal"><b>' + esc(m[0]) + "</b><span>" + esc(m[1]) + "</span></div>").join("") + "</div>" : P().food.note ? "<span>" + esc(P().food.note) + "</span>" : "");

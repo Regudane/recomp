@@ -116,11 +116,10 @@
 
   /* ---------- what's new ---------- */
   const NEWS = [
-    ["Ten looks to choose from", "You asked for this. Settings, then Look."],
-    ["Where to feel each lift", "You asked for this. One line under the lift's name."],
-    ["The whole set on one screen", "No scrolling to reach Done."],
-    ["A rest you can read from the bench", "Big countdown, then Go."],
-    ["A summary when you finish", "Today beside last time."],
+    ["The bottom bar, when it floats", "If your iPhone opens the app with the bar in the middle of the screen, the app now tries to pull it back down."],
+    ["Missed a session yesterday?", "Today can offer it the next day, in every part of the plan."],
+    ["A session missed the day before, made up on Monday", "Today counts it for the week you missed it in."],
+    ["Screen check", "At the end of Settings. Send Claude a screenshot if the bar moves again."],
   ];
   const seen = () => S.change((x) => { x.ui.news = VERSION(); }, { local: true, quiet: true });
   function news() {
@@ -147,8 +146,43 @@
       backupCard() + duringCard() + alertCard() + choicesCard() +
       '<section class="placard">' + row("Comments you sent", String(sent().length || "None"), "comments") + row("What's new", VERSION(), "news") + "</section>" +
       (App.updateReady ? '<button type="button" class="btn big" data-act="updateApp">Update the app</button>' : "") +
-      '<p class="soft">Recomp ' + esc(VERSION()) + ", plan " + esc(P().version) + '. Exercise data by <a href="https://repdb.co" target="_blank" rel="nofollow noopener">RepDB (repdb.co)</a>. Typefaces under the SIL Open Font License.</p>';
+      '<p class="soft">Recomp ' + esc(VERSION()) + ", plan " + esc(P().version) + '. Exercise data by <a href="https://repdb.co" target="_blank" rel="nofollow noopener">RepDB (repdb.co)</a>. Typefaces under the SIL Open Font License.</p>' +
+      card("Screen check", '<div class="pad" id="screen-check">' + screenHtml() + "</div>");
   }
+  /* What js/viewport.js measured, in plain sight, so a screenshot of it says what the phone did. */
+  function screenHtml() {
+    const why = window.RCViewport && window.RCViewport.stopped;
+    const first = why ? '<span><b>The guard stopped itself this time, so nothing is moved.</b></span><span class="small">' + esc(why) + "</span>" : "";
+    try { return first + screenNumbers(!!why); } catch (e) { return first || "<span>Screen check is not available.</span>"; }
+  }
+  function screenNumbers(stopped) {
+    const r = window.RCViewport.report(), m = r.m, x = r.more, n = (v) => (v == null ? "none" : U.num(v, 1)), l = r.last;
+    const line = (k, v) => "<span>" + k + ": <b>" + esc(v) + "</b></span>";
+    const p = r.pair, off = !r.gap && p && p.off, day = (q) => (isFinite(new Date(q.at)) && q.at ? U.short(U.ymd(new Date(q.at))) : "");
+    const said = (q) => (q.off ? "off, " + day(q) : q.seen ? "seen, " + day(q) : "not answered");
+    const offs = stopped ? [] : (m.pairs || []).filter((q) => q.off); // more than one is unlikely, but then each says which
+    return (stopped ? "" : "<span><b>" + (r.gap ? "Tab bar moved down by " + n(r.gap) + ". " + (p && p.seen ? "You said you can see it." : "You have not said yet whether you can see it.")
+      : off ? "You said the move hid the tab bar, on " + day(p) + ". Nothing is moved for this fault." : "Nothing moved.") + "</b></span>") +
+      (l ? "<span>Last moved: " + esc(U.shortY(U.ymd(new Date(l.t))) + ", " + clock(l.t) + ", by " + n(l.gap) + ", from " + l.source) + ".</span>" : "<span>It has never been moved on this phone.</span>") +
+      offs.map((q) => '<button type="button" class="btn" data-act="barAgain" data-key="' + q.short + '">Try the move again' + (offs.length > 1 ? ", " + n(q.short) + " to " + n(q.full) : "") + "</button>").join("") +
+      '<div class="small" style="display:grid;grid-template-columns:1fr 1fr;gap:2px 12px">' +
+      line("Home Screen app", m.standalone ? "yes" : "no") + line("screen", n(r.screenW) + " x " + n(m.screenH)) + line("fixedBottom", n(m.fixedBottom)) + line("inner", n(m.inner)) + line("visual", n(m.visual)) +
+      line("scrollView", n(m.scrollView)) + line("lvh", n(m.lvh)) + line("gap", n(r.gap)) + line("source", r.source || "none") +
+      line("clientHeight", n(x.clientHeight)) + line("dvh", n(x.dvh)) + line("svh", n(x.svh)) + line("safe top", n(x.safeTop)) + line("safe bottom", n(x.safeBottom)) + line("outer", n(x.outer)) + line("avail", n(x.avail)) +
+      line("visual top", n(x.visualTop)) + line("scrollY", n(x.scrollY)) + line("scrollHeight", n(x.scrollHeight)) + "</div>" +
+      '<span class="small">remembered: <b>' + ((m.pairs || []).map((p) => n(p.short) + " to " + n(p.full) + " (" + said(p) + ")").join(", ") || "none") + "</b></span>" +
+      (!stopped && r.error ? '<span class="small">The guard last stopped itself on ' + esc(U.shortY(U.ymd(new Date(r.error.t))) + ", " + clock(r.error.t) + ". " + r.error.text) + "</span>" : "");
+  }
+  let drawnIn = null, drawn = ""; // drawn again only when something changed, so its button isn't swapped under his finger
+  const screenAgain = () => {
+    const el = document.getElementById("screen-check"), h = el && screenHtml();
+    if (el && (el !== drawnIn || h !== drawn)) { el.innerHTML = h; drawnIn = el; drawn = h; }
+  };
+  if (window.RCViewport) window.RCViewport.onChange = screenAgain;
+  App.on("barHidden", () => window.RCViewport.answer(false));
+  App.on("barAgain", (el) => window.RCViewport.retry(Number(el.dataset.key)));
+  let still = null; // scrollY as it is once he has scrolled down to the block
+  window.addEventListener("scroll", () => { clearTimeout(still); if (document.getElementById("screen-check")) still = setTimeout(screenAgain, 200); }, { passive: true });
 
   /* ---------- Look: the ten themes ---------- */
   /* While the rest bar shows above the tabs, "Now using" sits above it. */
